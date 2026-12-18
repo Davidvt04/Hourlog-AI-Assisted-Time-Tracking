@@ -86,7 +86,7 @@ node .hourlog/hourlog.js reject --row 3 --confirm
 
 **Important:** `--confirm` is a convention, not a lock. The CLI cannot check that you really approved anything, so an agent that ignores its instructions could approve its own proposals. If you need a guarantee, review the proposals in VS Code and treat agent approvals as a convenience.
 
-The CLI always creates `with_agent=yes` and `status=proposed`, and validates the data before writing. Mistakes on the command line (an unknown option, a missing value) are explained in plain words; run `hourlog --help` to see everything.
+The CLI creates entries with `with_agent=yes` and `status=proposed`; if you ask the agent to log work you did yourself (say, from two days ago), it passes `--manual` and the entry gets `with_agent=no`. It validates the data before writing, and validates the data before writing. Mistakes on the command line (an unknown option, a missing value) are explained in plain words; run `hourlog --help` to see everything.
 
 ## Updates and concurrency
 

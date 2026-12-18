@@ -78,16 +78,20 @@ Options of add:
   --start HH:MM --end HH:MM   (if you do not give --minutes, it is computed from these)
   --reference "..."   issue, ticket, URL...
   --category "..."    default: the first category (code)
+  --manual            the work was done by the person without an AI agent (for example, when they
+                      ask you to log something they did by hand); the entry gets with_agent=no.
+                      Use it only if the person said so; otherwise the entry is marked as agent.
 
 Options of stop (closes the timer the person started in VS Code):
   The minutes, date and start and end times come from the timer; do not provide them.
-  Accepts --reference and --category. Fails if no timer is running.
+  Accepts --reference, --category and --manual. Fails if no timer is running.
 
 General options:
   --file PATH   CSV to use (default: the one in .hourlog.local.json or .hourlog.json)
   --person NAME   (default: the one in .hourlog.local.json; if missing, git user.name)
 
-The entries created by this command always have with_agent=yes and status=proposed:
+The entries created by this command have with_agent=yes (with_agent=no if you pass --manual) and
+status=proposed:
 the person must confirm them from the extension. Do not edit the CSV by hand.`;
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -132,6 +136,7 @@ function parseCommandLine() {
         file: { type: 'string' },
         person: { type: 'string' },
         confirm: { type: 'boolean' },
+        manual: { type: 'boolean' },
         version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -431,7 +436,7 @@ function main() {
       description: values.description ?? '',
       reference: values.reference ?? '',
       category: values.category ?? config.categories[0],
-      with_agent: 'yes',
+      with_agent: values.manual ? 'no' : 'yes',
       status: 'proposed',
     };
     try {
@@ -464,7 +469,7 @@ function main() {
       description: values.description ?? '',
       reference: values.reference ?? '',
       category: values.category ?? config.categories[0],
-      with_agent: 'yes',
+      with_agent: values.manual ? 'no' : 'yes',
       status: 'proposed',
     };
     try {

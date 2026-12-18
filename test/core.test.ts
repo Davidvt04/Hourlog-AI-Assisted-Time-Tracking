@@ -447,6 +447,26 @@ test('cli add: uses the name in .hourlog.local.json without depending on Git', (
   assert.equal(fs.existsSync(path.join(root, 'hourlog', 'entries', 'lucia-gomez.csv')), true);
 });
 
+test('cli add --manual: the entry is marked without an agent; without it, with agent', () => {
+  const root = tmpDir();
+  const base = ['--title', 'T', '--description', 'D', '--minutes', '30', '--person', 'ana'];
+  assert.equal(cli(root, 'add', ...base, '--date', '2026-12-16', '--manual').status, 0);
+  assert.equal(cli(root, 'add', ...base).status, 0);
+  const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), cats);
+  assert.equal(entries[0].with_agent, 'no');
+  assert.equal(entries[0].date, '2026-12-16');
+  assert.equal(entries[0].status, 'proposed');
+  assert.equal(entries[1].with_agent, 'yes');
+});
+
+test('cli stop --manual: the entry is marked without an agent', () => {
+  const root = tmpDir();
+  writeTimer(root, { start: Date.now() - 20 * 60000 });
+  assert.equal(cli(root, 'stop', '--title', 'T', '--description', 'D', '--person', 'ana', '--manual').status, 0);
+  const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), cats);
+  assert.equal(entries[0].with_agent, 'no');
+});
+
 test('cli add: --start and --end give the minutes, across midnight too', () => {
   const root = tmpDir();
   assert.equal(cli(root, 'add', '--title', 'T', '--description', 'D', '--start', '09:00', '--end', '10:30', '--person', 'ana').status, 0);

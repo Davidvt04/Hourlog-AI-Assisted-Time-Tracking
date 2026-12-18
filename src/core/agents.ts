@@ -25,6 +25,8 @@ The minutes, date and times come from the timer: do not provide them. If the com
 node .hourlog/hourlog.js add --title "..." --description "..." --minutes N --category "<category>" [--reference "..."]
 \`\`\`
 
+Entries are marked as done with an AI agent by default. If the person asks you to log work they did themselves, without an agent (for example something from two days ago, which you also place with \`--date YYYY-MM-DD\`), add \`--manual\` to \`add\` (or \`stop\`) so it is marked as manual. Use \`--manual\` only if the person said so; never guess it.
+
 To check or start the timer:
 
 \`\`\`

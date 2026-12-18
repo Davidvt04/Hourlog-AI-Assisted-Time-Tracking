@@ -2,6 +2,13 @@
 
 All notable changes to Hourlog are listed here, newest first.
 
+## 0.4.0 - Log work done without an agent
+
+### AI agents
+- `add` and `stop` accept `--manual`: the entry is saved with `with agent` = no. Use it when you ask an agent to log work you did yourself, for example something from two days ago together with `--date`. Without the flag, entries are still marked as done with an agent.
+- The entry is still saved as `proposed` and only counts once you confirm it.
+- The instructions in `AGENTS.md` and `CLAUDE.md` explain when to use `--manual`. Projects that were set up pick them up automatically when opened with this version.
+
 ## 0.3.0 - First public release
 
 Earlier versions (0.1.x and 0.2.x) were internal and were never published, so this entry describes everything the extension does.

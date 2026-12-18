@@ -2,7 +2,7 @@
   "name": "hourlog",
   "displayName": "Hourlog: AI-Assisted Time Tracking",
   "description": "Track your hours, and your AI agents' hours, in one CSV per person, from the editor. Agents propose, you confirm.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "davidvt04",
   "license": "MIT",
   "repository": {
