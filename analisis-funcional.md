@@ -289,6 +289,7 @@ Funcionalidad nueva y correcciones, por commit.
 | (sin commit) | Cambio | Se eliminan los ajustes `hourlog.file` y `hourlog.categories`, que la CLI no leía y que creaban dos fuentes de verdad; quedan `.hourlog.json` y `.hourlog.local.json`. |
 | (sin commit) | Nueva | `category rename OLD NEW` en la CLI. Las pruebas pasan a cubrir el panel y la concurrencia real entre procesos. |
 | (sin commit) | Cambio | El flujo de publicación pasa de un token personal a *Trusted Publishing* (OIDC), tras revisar la guía oficial de publicación; se documentan los pasos manuales y lo pendiente (§9). Se añaden `CHANGELOG.md` y el script `vscode:prepublish`. |
+| (sin commit) | Nueva | Integración continua (`.github/workflows/ci.yml`): `typecheck`, pruebas, build y empaquetado en Ubuntu y Windows con Node 22 y 24, en cada push a `main`, en cada pull request y a mano. Antes las pruebas solo se habían ejecutado en Windows. |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -306,7 +307,7 @@ Pasos que hace una persona, una sola vez:
 2. En la página del publicador, *Trusted Publishing* → *Create*: propietario `Davidvt04`, repositorio `Hourlog-AI-Assisted-Time-Tracking` (solo el nombre), archivo de flujo `publish.yml` y entorno vacío (el flujo no usa ninguno). Como el repositorio es público, no rige el plazo de 48 horas de los privados.
 3. Para publicar: subir la versión en `package.json`, commit, y `git tag v<versión>` + `git push --tags`.
 
-`CHANGELOG.md` (recomendado por la guía; se publica con la extensión) describe 0.3.0 como la primera versión pública, y `vscode:prepublish` ejecuta el build antes de empaquetar, de modo que `vsce package` o `vsce publish` nunca usan un `dist/` desfasado. Pendiente: `SUPPORT.md` (opcional) y, al etiquetar, añadir la fecha a la entrada de 0.3.0 del changelog y subir su contenido con cada versión nueva. Si en el futuro se usan versiones preliminares (*pre-release*), la guía recomienda minor impar para ellas y par para las estables, y no admite etiquetas semver preliminares.
+`CHANGELOG.md` (recomendado por la guía; se publica con la extensión) describe 0.3.0 como la primera versión pública, y `vscode:prepublish` ejecuta el build antes de empaquetar, de modo que `vsce package` o `vsce publish` nunca usan un `dist/` desfasado. Antes de la primera etiqueta conviene que pase `ci.yml` en GitHub (Actions → CI → *Run workflow*, sobre la rama), porque las pruebas solo se habían ejecutado en Windows y el flujo de publicación las ejecuta en Linux. Pendiente: `SUPPORT.md` (opcional) y, al etiquetar, añadir la fecha a la entrada de 0.3.0 del changelog y subir su contenido con cada versión nueva. Si en el futuro se usan versiones preliminares (*pre-release*), la guía recomienda minor impar para ellas y par para las estables, y no admite etiquetas semver preliminares.
 
 **Limitaciones**
 
