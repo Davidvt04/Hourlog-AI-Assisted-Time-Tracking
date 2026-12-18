@@ -2,7 +2,7 @@
 
 Registra tus horas, y las de tus agentes de IA, en un CSV por persona dentro de tu proyecto. Sin cuentas ni servicios externos.
 
-- **Cronómetro** en la barra de estado. Sobrevive a cerrar y reabrir el editor.
+- **Cronómetro** en la barra de estado. Sobrevive a cerrar y reabrir el editor (se guarda en `.hourlog/timer.json`).
 - **Entrada manual** con los campos: título, descripción, referencia, categoría, con agente y minutos.
 - **Agentes de IA**: registran con un pequeño CLI y sus entradas quedan como `propuesta`. Tú las confirmas o rechazas desde el editor; solo las confirmadas cuentan en el informe.
 - **Informe en Markdown** por persona, categoría y referencia.
@@ -38,9 +38,14 @@ Ajustes `hourlog.person`, `hourlog.file` y `hourlog.categories`, o un `.hourlog.
 ## CLI para agentes
 
 ```
-node .hourlog/hourlog.js add --titulo "..." --descripcion "..." --minutos 45 --categoria código --referencia B6
+node .hourlog/hourlog.js stop --titulo "..." --descripcion "..." --categoria código --referencia B6
+node .hourlog/hourlog.js add --titulo "..." --descripcion "..." --minutos 45 --categoria código
 node .hourlog/hourlog.js validate
 ```
+
+**Flujo recomendado**: inicias el cronómetro en VS Code; al terminar le pides al agente «cierra la sesión» y él ejecuta `stop`. Los minutos, la fecha y las horas de inicio y fin salen del cronómetro, y el agente solo aporta título, descripción y categoría. Si no hay cronómetro en marcha, `stop` falla con un error claro y no escribe nada; si los datos no son válidos, el cronómetro sigue en marcha para repetir el comando. También puedes pulsar «Parar» en VS Code y elegir «Que lo rellene el agente»: copia la instrucción al portapapeles.
+
+`add` registra una estimación sin cronómetro. Añade `.hourlog/timer.json` a tu `.gitignore`, porque es un estado local.
 
 El CLI siempre crea `con_agente=si` y `estado=propuesta`, y valida los datos antes de escribir.
 

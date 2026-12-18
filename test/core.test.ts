@@ -7,6 +7,8 @@ import { formatRow, parseCsv } from '../src/core/csv.ts';
 import { loadConfig } from '../src/core/config.ts';
 import { appendEntry, DEFAULT_CATEGORIES, readEntries, updateEntries, type Entry } from '../src/core/entries.ts';
 import { buildReport } from '../src/core/report.ts';
+import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
+import { spawnSync } from 'node:child_process';
 
 const cats = DEFAULT_CATEGORIES;
 const entry = (o: Partial<Entry> = {}): Entry => ({
@@ -111,4 +113,61 @@ test('informe: solo cuenta las confirmadas', () => {
   assert.match(md, /Total confirmado: \*\*1 h 30 min/);
   assert.match(md, /1 entrada\(s\) en estado «propuesta»/);
   assert.match(md, /\| B1 \|/);
+});
+
+test('timer: escribir, leer y borrar; sin archivo o con basura no hay cronómetro', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  assert.equal(readTimer(root), undefined);
+  writeTimer(root, { start: 1000 });
+  assert.deepEqual(readTimer(root), { start: 1000 });
+  clearTimer(root);
+  assert.equal(readTimer(root), undefined);
+  fs.mkdirSync(path.join(root, '.hourlog'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.hourlog', 'timer.json'), 'no es json');
+  assert.equal(readTimer(root), undefined);
+  clearTimer(root); // borrar algo que no existe no falla
+});
+
+test('timer: elapsedFields calcula minutos, fecha y horas; mínimo 1 minuto', () => {
+  const start = new Date(2026, 11, 18, 9, 30).getTime();
+  assert.deepEqual(elapsedFields(start, new Date(2026, 11, 18, 11, 15).getTime()), {
+    fecha: '2026-12-18',
+    inicio: '09:30',
+    fin: '11:15',
+    minutos: 105,
+  });
+  assert.equal(elapsedFields(start, start).minutos, 1);
+});
+
+const cli = (cwd: string, ...args: string[]) =>
+  spawnSync(process.execPath, [path.resolve('src/cli/cli.ts'), ...args], { cwd, encoding: 'utf8' });
+
+test('cli stop: sin cronómetro falla con error claro y no escribe nada', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  const r = cli(root, 'stop', '--titulo', 'T', '--descripcion', 'D', '--person', 'ana');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no hay un cronómetro en marcha/);
+  assert.equal(fs.existsSync(path.join(root, 'hourlog')), false);
+});
+
+test('cli stop: registra propuesta con minutos del cronómetro y lo borra', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  writeTimer(root, { start: Date.now() - 45 * 60000 });
+  const r = cli(root, 'stop', '--titulo', 'T', '--descripcion', 'D', '--categoria', 'codigo', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readTimer(root), undefined);
+  const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), cats);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].minutos, 45);
+  assert.equal(entries[0].estado, 'propuesta');
+  assert.equal(entries[0].con_agente, 'si');
+});
+
+test('cli stop: datos inválidos dejan el cronómetro en marcha', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  writeTimer(root, { start: Date.now() - 10 * 60000 });
+  const r = cli(root, 'stop', '--descripcion', 'D', '--person', 'ana'); // falta el título
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /titulo/);
+  assert.notEqual(readTimer(root), undefined);
 });

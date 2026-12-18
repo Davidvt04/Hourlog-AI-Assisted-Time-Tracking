@@ -4,12 +4,8 @@ import * as vscode from 'vscode';
 import { loadConfig, writeConfig, type Config } from '../core/config.ts';
 import { appendEntry, readEntries, updateEntries, type Entry } from '../core/entries.ts';
 import { buildReport } from '../core/report.ts';
+import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 import { HourlogPanel, type Node } from './panel.ts';
-
-const TIMER_KEY = 'hourlog.timer';
-interface TimerState {
-  start: number; // epoch ms
-}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -145,6 +141,9 @@ function applyProposals(config: Config, targets: Entry[], action: 'confirmar' | 
   }
 }
 
+const AGENT_PROMPT =
+  'Cierra la sesión de Hourlog: ejecuta `node .hourlog/hourlog.js stop --titulo "..." --descripcion "..." --categoria "..."` con un título, una descripción y una categoría de lo que hemos hecho en esta sesión. Los minutos los calcula el cronómetro.';
+
 const SNIPPET_START = '<!-- hourlog:start -->';
 const SNIPPET_END = '<!-- hourlog:end -->';
 
@@ -152,7 +151,13 @@ function agentSnippet(config: Config): string {
   return `${SNIPPET_START}
 ## Registro de horas (Hourlog)
 
-Al terminar una sesión de trabajo con la persona, registra el tiempo dedicado con:
+Si la persona inició el cronómetro de Hourlog y te pide cerrar la sesión (o terminas el trabajo), ciérralo con:
+
+\`\`\`
+node .hourlog/hourlog.js stop --titulo "..." --descripcion "..." --categoria "<categoría>" [--referencia "..."]
+\`\`\`
+
+Los minutos, la fecha y las horas salen del cronómetro: no los indiques. Si el comando dice que no hay cronómetro en marcha, no lo inventes: avisa a la persona. Solo en ese caso, o si ella te lo pide, registra una estimación con:
 
 \`\`\`
 node .hourlog/hourlog.js add --titulo "..." --descripcion "..." --minutos N --categoria "<categoría>" [--referencia "..."]
@@ -193,8 +198,11 @@ async function setupAgents(ctx: vscode.ExtensionContext) {
 export function activate(ctx: vscode.ExtensionContext) {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   status.command = 'hourlog.toggle';
-  const state = () => ctx.workspaceState.get<TimerState>(TIMER_KEY);
-  const elapsedMin = () => Math.max(1, Math.round((Date.now() - state()!.start) / 60000));
+  // El cronómetro vive en .hourlog/timer.json para que el CLI de los agentes también lo vea.
+  const state = () => {
+    const config = getConfig(true);
+    return config ? readTimer(config.root) : undefined;
+  };
 
   const panel = new HourlogPanel(() => getConfig(true), () => state()?.start);
   ctx.subscriptions.push(vscode.window.registerTreeDataProvider('hourlog.panel', panel));
@@ -204,8 +212,14 @@ export function activate(ctx: vscode.ExtensionContext) {
   watcher.onDidChange(() => panel.refresh());
   watcher.onDidCreate(() => panel.refresh());
   watcher.onDidDelete(() => panel.refresh());
+  // Cuando un agente cierra el cronómetro con `hourlog stop`, el archivo desaparece: refresca la barra de estado.
+  const timerWatcher = vscode.workspace.createFileSystemWatcher('**/.hourlog/timer.json');
+  timerWatcher.onDidChange(() => render());
+  timerWatcher.onDidCreate(() => render());
+  timerWatcher.onDidDelete(() => render());
   ctx.subscriptions.push(
     watcher,
+    timerWatcher,
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('hourlog') && panel.refresh()),
   );
 
@@ -229,7 +243,9 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   const start = async (minutesAgo = 0) => {
     if (state()) return vscode.window.showInformationMessage('Hourlog: el cronómetro ya está en marcha.');
-    await ctx.workspaceState.update(TIMER_KEY, { start: Date.now() - minutesAgo * 60000 } satisfies TimerState);
+    const config = getConfig();
+    if (!config) return;
+    writeTimer(config.root, { start: Date.now() - minutesAgo * 60000 });
     render();
   };
 
@@ -238,16 +254,27 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!s) return vscode.window.showInformationMessage('Hourlog: el cronómetro no está en marcha.');
     const config = getConfig();
     if (!config) return;
-    const now = new Date();
-    const entry = await askEntry(config, {
-      fecha: dateOf(new Date(s.start)),
-      minutos: elapsedMin(),
-      inicio: timeOf(new Date(s.start)),
-      fin: timeOf(now),
-    });
+    if (fs.existsSync(path.join(config.root, '.hourlog', 'hourlog.js'))) {
+      const who = await vscode.window.showQuickPick(
+        [
+          { label: 'Rellenarlo yo', agent: false },
+          { label: 'Que lo rellene el agente', description: 'copia al portapapeles la instrucción para tu agente', agent: true },
+        ],
+        { title: 'Hourlog: parar cronómetro', ignoreFocusOut: true },
+      );
+      if (!who) return; // cancelado: el cronómetro sigue en marcha
+      if (who.agent) {
+        await vscode.env.clipboard.writeText(AGENT_PROMPT);
+        vscode.window.showInformationMessage(
+          'Hourlog: instrucción copiada. Pégala en el chat de tu agente; el cronómetro sigue en marcha hasta que él ejecute "hourlog stop".',
+        );
+        return;
+      }
+    }
+    const entry = await askEntry(config, elapsedFields(s.start));
     if (!entry) return; // cancelado: el cronómetro sigue en marcha
     if (save(config, entry)) {
-      await ctx.workspaceState.update(TIMER_KEY, undefined);
+      clearTimer(config.root);
       render();
     }
   };
@@ -265,8 +292,9 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.cancel', async () => {
     if (!state()) return;
     const ok = await vscode.window.showWarningMessage('¿Descartar el cronómetro sin registrar?', { modal: true }, 'Descartar');
-    if (ok) {
-      await ctx.workspaceState.update(TIMER_KEY, undefined);
+    const config = getConfig();
+    if (ok && config) {
+      clearTimer(config.root);
       render();
     }
   });

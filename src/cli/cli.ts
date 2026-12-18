@@ -1,11 +1,13 @@
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../core/config.ts';
 import { appendEntry, readEntries, type Entry } from '../core/entries.ts';
+import { clearTimer, elapsedFields, readTimer } from '../core/timer.ts';
 
 const HELP = `Hourlog - registro de horas
 
 Uso:
   hourlog add --titulo "..." --descripcion "..." --minutos N [opciones]
+  hourlog stop --titulo "..." --descripcion "..." [opciones]
   hourlog validate
 
 Opciones de add:
@@ -13,6 +15,10 @@ Opciones de add:
   --inicio HH:MM --fin HH:MM   (si no das --minutos, se calcula de aquí)
   --referencia "..."   issue, ticket, URL...
   --categoria "..."    por defecto: código
+
+Opciones de stop (cierra el cronómetro que la persona inició en VS Code):
+  Los minutos, la fecha y las horas de inicio y fin salen del cronómetro; no los indiques.
+  Acepta --referencia y --categoria. Falla si no hay un cronómetro en marcha.
 
 Opciones generales:
   --file RUTA   CSV a usar (por defecto, el de .hourlog.json)
@@ -62,6 +68,32 @@ function main() {
     const { entries, errors } = readEntries(config.file, config.categories);
     if (errors.length) fail(`${config.file}\n${errors.join('\n')}`);
     return console.log(`OK: ${entries.length} entradas válidas en ${config.file}`);
+  }
+
+  if (command === 'stop') {
+    const timer = readTimer(config.root);
+    if (!timer) {
+      fail('no hay un cronómetro en marcha. La persona debe iniciarlo en VS Code (Hourlog: Iniciar cronómetro). Si no lo hizo, usa "add" con --minutos.');
+    }
+    const entry: Entry = {
+      ...elapsedFields(timer.start),
+      titulo: values.titulo ?? '',
+      descripcion: values.descripcion ?? '',
+      referencia: values.referencia ?? '',
+      categoria: values.categoria ?? config.categories[0],
+      con_agente: 'si',
+      estado: 'propuesta',
+    };
+    try {
+      const saved = appendEntry(config.file, entry, config.categories);
+      clearTimer(config.root); // solo si se guardó: si falla la validación, el cronómetro sigue en marcha
+      console.log(
+        `Cronómetro cerrado. Propuesta registrada en ${config.file}: ${saved.minutos} min (${saved.inicio}-${saved.fin}), "${saved.titulo}". Pendiente de confirmación.`,
+      );
+    } catch (e) {
+      fail(`${(e as Error).message}\nEl cronómetro sigue en marcha: corrige los datos y repite el comando.`);
+    }
+    return;
   }
 
   if (command === 'add') {
