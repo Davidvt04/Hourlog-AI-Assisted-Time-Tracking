@@ -5,9 +5,9 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import { formatRow, parseCsv } from '../src/core/csv.ts';
 import { loadConfig, updateStoredConfig } from '../src/core/config.ts';
-import { appendEntry, DEFAULT_CATEGORIES, isValidDate, readEntries, reassignCategory, updateEntries, updateEntryAt, type Entry } from '../src/core/entries.ts';
+import { appendEntry, DEFAULT_CATEGORIES, isValidDate, listCsvFiles, readEntries, reassignCategory, updateEntries, updateEntryAt, type Entry } from '../src/core/entries.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
-import { buildStats } from '../src/core/stats.ts';
+import { buildStats, buildTeamStats } from '../src/core/stats.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
 import { spawnSync } from 'node:child_process';
 
@@ -305,4 +305,36 @@ test('updateEntryAt: la edición recorta textos y normaliza la categoría', () =
   const [b] = readEntries(file, cats).entries;
   assert.equal(b.titulo, 'Nuevo');
   assert.equal(b.categoria, 'documentación');
+});
+
+test('stats de equipo: suma a todas las personas, ordena por persona e incluye a quien tiene 0', () => {
+  const now = new Date(2026, 11, 18, 12, 0);
+  const st = buildTeamStats(
+    {
+      ana: [entry({ fecha: '2026-12-18', minutos: 60, con_agente: 'si' }), entry({ minutos: 500, estado: 'propuesta' })],
+      luis: [entry({ fecha: '2026-12-17', minutos: 90, categoria: 'reunión' })],
+      eva: [entry({ minutos: 40, estado: 'propuesta' })],
+    },
+    now,
+  );
+  assert.equal(st.total, 150);
+  assert.equal(st.today, 60);
+  assert.equal(st.week, 150);
+  assert.equal(st.withAgent, 60);
+  assert.equal(st.pending, 2);
+  assert.deepEqual(st.byPerson, [['luis', 90], ['ana', 60], ['eva', 0]]);
+  assert.deepEqual(st.byCategory, [['código', 60], ['reunión', 90]].sort((a, b) => (b[1] as number) - (a[1] as number)));
+});
+
+test('stats de equipo: sin personas todo es cero', () => {
+  const st = buildTeamStats({});
+  assert.equal(st.total, 0);
+  assert.deepEqual(st.byPerson, []);
+});
+
+test('listCsvFiles: solo los .csv, ordenados; una carpeta que no existe da lista vacía', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  for (const f of ['luis.csv', 'ana.csv', 'notas.txt']) fs.writeFileSync(path.join(dir, f), '');
+  assert.deepEqual(listCsvFiles(dir).map((f) => path.basename(f)), ['ana.csv', 'luis.csv']);
+  assert.deepEqual(listCsvFiles(path.join(dir, 'no-existe')), []);
 });

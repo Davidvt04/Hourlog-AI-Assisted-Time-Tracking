@@ -135,6 +135,16 @@ export function readEntries(file: string, categories: string[]): ReadResult {
   return parseEntries(fs.readFileSync(file, 'utf8'), categories);
 }
 
+/** Los CSV de horas de una carpeta (uno por persona). Devuelve rutas absolutas, ordenadas por nombre. */
+export function listCsvFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.csv'))
+    .sort()
+    .map((f) => path.join(dir, f));
+}
+
 /** Recorta los textos y lleva la categoría a su nombre canónico. Lanza un error si la entrada no es válida. */
 function cleanEntry(entry: Entry, categories: string[]): Entry {
   const clean: Entry = {

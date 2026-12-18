@@ -1,8 +1,9 @@
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Config } from '../core/config.ts';
-import { readEntries, type Entry } from '../core/entries.ts';
+import { listCsvFiles, readEntries, type Entry } from '../core/entries.ts';
 import { formatShort } from '../core/report.ts';
-import { buildStats } from '../core/stats.ts';
+import { buildStats, buildTeamStats, type Stats, type TeamStats } from '../core/stats.ts';
 
 export class Node extends vscode.TreeItem {
   entry?: Entry;
@@ -38,6 +39,7 @@ function node(label: string, opts: NodeOpts = {}): Node {
 }
 
 export type Section = 'actions' | 'recent' | 'stats';
+export type StatsScope = 'mine' | 'team';
 
 const RECENT_LIMIT = 15;
 const TOP_REFERENCES = 5;
@@ -51,11 +53,18 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
   private readonly section: Section;
   private readonly getConfig: () => Config | undefined;
   private readonly timerStart: () => number | undefined;
+  private readonly statsScope: () => StatsScope;
 
-  constructor(section: Section, getConfig: () => Config | undefined, timerStart: () => number | undefined) {
+  constructor(
+    section: Section,
+    getConfig: () => Config | undefined,
+    timerStart: () => number | undefined,
+    statsScope: () => StatsScope,
+  ) {
     this.section = section;
     this.getConfig = getConfig;
     this.timerStart = timerStart;
+    this.statsScope = statsScope;
   }
 
   refresh() {
@@ -73,7 +82,7 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
     const { entries, errors } = readEntries(config.file, config.categories);
     if (this.section === 'actions') return this.actions(entries, errors);
     if (this.section === 'recent') return this.recent(entries, errors.length > 0);
-    return this.stats(entries);
+    return this.stats(config, entries);
   }
 
   private actions(entries: Entry[], errors: string[]): Node[] {
@@ -149,9 +158,31 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
     );
   }
 
-  private stats(entries: Entry[]): Node[] {
-    const st = buildStats(entries);
-    if (!st.total && !st.pending) return placeholder('Sin datos todavía');
+  private stats(config: Config, ownEntries: Entry[]): Node[] {
+    const team = this.statsScope() === 'team';
+    // El interruptor va siempre el primero, también sin datos, para poder volver.
+    const toggle = node(team ? 'Equipo (todas las personas)' : 'Solo yo', {
+      icon: team ? 'organization' : 'account',
+      description: 'clic para cambiar',
+      tooltip: team ? 'Suma los CSV de todas las personas de la carpeta' : 'Solo tu CSV',
+      command: 'hourlog.toggleStatsScope',
+    });
+
+    let st: Stats | TeamStats;
+    let errorFiles: string[] = [];
+    if (team) {
+      const byPerson: Record<string, Entry[]> = {};
+      for (const f of listCsvFiles(path.dirname(config.file))) {
+        const { entries, errors } = readEntries(f, config.categories);
+        byPerson[path.basename(f, '.csv')] = entries;
+        if (errors.length) errorFiles.push(path.basename(f));
+      }
+      st = buildTeamStats(byPerson);
+    } else {
+      st = buildStats(ownEntries);
+    }
+    if (!st.total && !st.pending) return [toggle, ...placeholder('Sin datos todavía')];
+
     const pct = st.total ? Math.round((st.withAgent / st.total) * 100) : 0;
     const group = (label: string, icon: string, rows: [string, number][]) =>
       node(label, {
@@ -159,21 +190,42 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
         description: String(rows.length),
         collapsibleState: rows.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
         children: rows.map(([k, v]) =>
-          node(k, { description: `${formatShort(v)} · ${Math.round((v / st.total) * 100)} %` }),
+          node(k, { description: `${formatShort(v)} · ${st.total ? Math.round((v / st.total) * 100) : 0} %` }),
         ),
       });
     const items = [
+      toggle,
       node('Hoy', { icon: 'calendar', description: formatShort(st.today) }),
       node('Esta semana', { icon: 'calendar', description: formatShort(st.week), tooltip: 'De lunes a domingo' }),
       node('Este mes', { icon: 'calendar', description: formatShort(st.month) }),
       node('Total', { icon: 'graph', description: formatShort(st.total) }),
       node('Con agente de IA', { icon: 'sparkle', description: `${formatShort(st.withAgent)} · ${pct} %` }),
+    ];
+    if ('byPerson' in st) {
+      const people = group('Por persona', 'organization', st.byPerson);
+      people.collapsibleState = st.byPerson.length ? vscode.TreeItemCollapsibleState.Expanded : people.collapsibleState;
+      items.push(people);
+    }
+    items.push(
       group('Por categoría', 'tag', st.byCategory),
       group('Por referencia', 'link', st.byReference.slice(0, TOP_REFERENCES)),
-    ];
+    );
     if (st.pending) {
       items.push(
-        node('Sin confirmar', { icon: 'inbox', description: `${st.pending} propuesta(s)`, tooltip: 'No cuentan en las estadísticas hasta que las confirmes' }),
+        node('Sin confirmar', {
+          icon: 'inbox',
+          description: `${st.pending} propuesta(s)`,
+          tooltip: 'No cuentan en las estadísticas hasta que se confirmen',
+        }),
+      );
+    }
+    if (errorFiles.length) {
+      items.push(
+        node('Hay archivos con filas con errores', {
+          icon: 'warning',
+          description: errorFiles.join(', '),
+          tooltip: 'Esas filas no se cuentan. Ábrelos y corrígelos.',
+        }),
       );
     }
     return items;

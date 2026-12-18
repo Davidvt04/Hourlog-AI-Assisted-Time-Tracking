@@ -6,6 +6,7 @@ import {
   appendEntry,
   isValidDate,
   normalizeCategory,
+  listCsvFiles,
   readEntries,
   reassignCategory,
   updateEntries,
@@ -14,7 +15,7 @@ import {
 } from '../core/entries.ts';
 import { buildReport } from '../core/report.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
-import { HourlogPanel, type Node } from './panel.ts';
+import { HourlogPanel, type Node, type StatsScope } from './panel.ts';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -39,6 +40,7 @@ function getConfig(quiet = false): Config | undefined {
   }
 }
 
+const SCOPE_KEY = 'hourlog.statsScope';
 const NEW_CATEGORY = '$(add) Nueva categoría…';
 
 const MAX_CATEGORY = 40;
@@ -64,9 +66,7 @@ async function saveCategories(config: Config, categories: string[]): Promise<voi
 
 /** Todos los CSV de horas (los de cada persona), que comparten la misma lista de categorías. */
 function csvFiles(config: Config): string[] {
-  const dir = path.dirname(config.file);
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((f) => f.endsWith('.csv')).map((f) => path.join(dir, f));
+  return listCsvFiles(path.dirname(config.file));
 }
 
 /** Cuántas entradas válidas usan la categoría, en todos los CSV. */
@@ -455,9 +455,11 @@ export function activate(ctx: vscode.ExtensionContext) {
     return config ? readTimer(config.root) : undefined;
   };
 
+  // Ámbito de las estadísticas: solo yo o todo el equipo. Se recuerda por proyecto.
+  const statsScope = () => ctx.workspaceState.get<StatsScope>(SCOPE_KEY, 'mine');
   const sections = { 'hourlog.panel': 'actions', 'hourlog.recent': 'recent', 'hourlog.stats': 'stats' } as const;
   const panels = Object.entries(sections).map(([viewId, section]) => {
-    const panel = new HourlogPanel(section, () => getConfig(true), () => state()?.start);
+    const panel = new HourlogPanel(section, () => getConfig(true), () => state()?.start, statsScope);
     ctx.subscriptions.push(vscode.window.registerTreeDataProvider(viewId, panel));
     return panel;
   });
@@ -573,6 +575,10 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.confirm', () => reviewProposals('confirmar'));
   reg('hourlog.reject', () => reviewProposals('rechazar'));
   reg('hourlog.refresh', () => refreshPanels());
+  reg('hourlog.toggleStatsScope', async () => {
+    await ctx.workspaceState.update(SCOPE_KEY, statsScope() === 'mine' ? 'team' : 'mine');
+    refreshPanels();
+  });
   const one = (action: 'confirmar' | 'rechazar') => (n?: Node) => {
     const config = getConfig();
     if (config && n?.entry) applyProposals(config, [n.entry], action);

@@ -120,6 +120,11 @@
         "icon": "$(close)"
       },
       {
+        "command": "hourlog.toggleStatsScope",
+        "title": "Estadísticas: cambiar entre solo yo y el equipo",
+        "category": "Hourlog"
+      },
+      {
         "command": "hourlog.editEntry",
         "title": "Editar entrada",
         "category": "Hourlog",

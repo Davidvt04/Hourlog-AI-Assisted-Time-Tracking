@@ -4,7 +4,7 @@ Registra tus horas, y las de tus agentes de IA, en un CSV por persona dentro de 
 
 - **Cronómetro** en la barra de estado. Sobrevive a cerrar y reabrir el editor (se guarda en `.hourlog/timer.json`).
 - **Entrada manual** con los campos: fecha, título, descripción, referencia, categoría, con agente y minutos. La fecha se pregunta, así que puedes registrar días anteriores.
-- **Panel lateral** con tres secciones: *Horas* (acciones y propuestas pendientes), *Últimas entradas* (las 15 más recientes) y *Estadísticas* (hoy, semana, mes, total, % con agente, por categoría y por referencia).
+- **Panel lateral** con tres secciones: *Horas* (acciones y propuestas pendientes), *Últimas entradas* (las 15 más recientes) y *Estadísticas* (hoy, semana, mes, total, % con agente, por categoría y por referencia). Un interruptor en esa sección cambia entre **solo yo** y **equipo** (suma los CSV de todas las personas de la carpeta y añade el desglose por persona).
 - **Agentes de IA**: registran con un pequeño CLI y sus entradas quedan como `propuesta`. Tú las confirmas o rechazas desde el editor; solo las confirmadas cuentan en el informe.
 - **Informe en Markdown** por persona, categoría y referencia.
 

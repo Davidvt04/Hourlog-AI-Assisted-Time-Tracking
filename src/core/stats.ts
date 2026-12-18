@@ -37,3 +37,18 @@ export function buildStats(entries: Entry[], now: Date = new Date()): Stats {
     byReference: groupMinutes(confirmed, (e) => e.referencia || '(sin referencia)'),
   };
 }
+
+export interface TeamStats extends Stats {
+  byPerson: [string, number][]; // minutos confirmados por persona, de mayor a menor (incluye a quien tiene 0)
+}
+
+/** Estadísticas de todas las personas juntas, con el desglose por persona. */
+export function buildTeamStats(byPerson: Record<string, Entry[]>, now: Date = new Date()): TeamStats {
+  const people = Object.entries(byPerson)
+    .map(([name, es]): [string, number] => [
+      name,
+      es.filter((e) => e.estado === 'confirmada').reduce((a, e) => a + e.minutos, 0),
+    ])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return { ...buildStats(Object.values(byPerson).flat(), now), byPerson: people };
+}

@@ -159,7 +159,9 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | --- | --- | --- |
 | RF-28 | **Horas:** iniciar o parar el cronómetro, descartarlo (si corre), añadir entrada manual, gestionar categorías, aviso si el CSV tiene filas con errores (abre el archivo) y la lista de propuestas pendientes con iconos de confirmar y rechazar, y editar y eliminar en el menú contextual. | — |
 | RF-29 | **Últimas entradas:** las 15 confirmadas más recientes, ordenadas por fecha (a igual fecha, la última escrita primero). Muestra duración y fecha, con icono distinto si hubo agente; el tooltip añade descripción, categoría, referencia y horas. Cada entrada tiene iconos de editar y eliminar. | — |
-| RF-30 | **Estadísticas** (solo confirmadas): hoy, esta semana (lunes a domingo), este mes, total y tiempo con agente con su porcentaje; desplegables por categoría y por referencia (las 5 primeras) con su porcentaje; aviso del número de propuestas sin confirmar. | sí (cálculo) |
+| RF-30 | **Estadísticas** (solo confirmadas, de tu CSV salvo en modo equipo, RF-46): hoy, esta semana (lunes a domingo), este mes, total y tiempo con agente con su porcentaje; desplegables por categoría y por referencia (las 5 primeras) con su porcentaje; aviso del número de propuestas sin confirmar. | sí (cálculo) |
+| RF-46 | **Estadísticas del equipo:** el primer elemento de *Estadísticas* es un interruptor entre «Solo yo» (tu CSV) y «Equipo (todas las personas)», que suma todos los CSV de la carpeta de entradas. En modo equipo se añade el desglose «Por persona» (de mayor a menor; incluye a quien aún tiene 0 h), con su porcentaje. La opción elegida se recuerda por proyecto. | sí (cálculo) |
+| RF-47 | En modo equipo, si algún CSV tiene filas con errores, se avisa con los nombres de los archivos; esas filas no se cuentan. | — |
 | RF-31 | El panel se actualiza al cambiar cualquier CSV (también cuando escribe un agente) o los ajustes. | — |
 
 ### 4.7 Informe
@@ -208,7 +210,7 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, editar, eliminar, renombrar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. La comprobación de posición y contenido (RF-44) evita editar la fila equivocada, pero no este caso. |
 | RNF-05 | Compatibilidad | VS Code 1.90 o superior. La CLI es un único archivo que se ejecuta con `node` (compilado para Node 18). Desarrollo y tests requieren Node 22.18 o superior. |
 | RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro) no depende de VS Code y lo comparten la extensión y la CLI. |
-| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 27 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
+| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 30 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
 | RNF-08 | Usabilidad | Interfaz en español. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
 | RNF-09 | Fiabilidad de errores | Los errores explican el motivo y qué hacer (por ejemplo, la categoría no válida lista las válidas). La CLI sale con código 1 en error. |
 | RNF-10 | Rendimiento | Cada refresco del panel lee los CSV completos. Previsto para archivos de cientos o pocos miles de filas; **no se ha medido**. |
@@ -252,7 +254,8 @@ Funcionalidad nueva y correcciones, por commit.
 | `3712ab7` | Nueva | Descartar cronómetro desde el panel y desde el selector de «Parar» (antes solo en la paleta). |
 | `3712ab7` | Corrección | Una marca de bloque sin pareja duplicaba el bloque; ahora se avisa y no se modifica el archivo. |
 | `ab6506f` | Nueva | Renombrar y eliminar categorías, con actualización de las entradas existentes. |
-| (sin commit) | Nueva | Editar y eliminar entradas desde el panel, identificadas por posición y contenido. |
+| `523be89` | Nueva | Editar y eliminar entradas desde el panel, identificadas por posición y contenido. |
+| (sin commit) | Nueva | Estadísticas del equipo con interruptor «Solo yo» / «Equipo» y desglose por persona. |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -266,6 +269,7 @@ Funcionalidad nueva y correcciones, por commit.
 **Limitaciones**
 
 - Solo se usa la primera carpeta del espacio de trabajo.
+- En las estadísticas de equipo, el nombre de cada persona es el del archivo CSV (`ana.csv` es «ana»), y solo se suman los CSV de la carpeta del tuyo.
 - Un cronómetro que supera 24 h no se puede registrar tal cual: los minutos de la entrada no pueden pasar de 1440.
 - Desde el panel solo se pueden editar o eliminar las 15 entradas más recientes (las que muestra *Últimas entradas*) y las propuestas pendientes; para las demás hay que abrir el CSV.
 - Al editar los minutos se conservan `inicio` y `fin` tal cual, por lo que pueden dejar de cuadrar con la duración.
