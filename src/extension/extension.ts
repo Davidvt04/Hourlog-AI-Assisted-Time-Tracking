@@ -56,10 +56,18 @@ async function addCategory(config: Config): Promise<string | undefined> {
     if (setting.get<string[]>('categories')?.length) {
       await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
     }
-    writeAgentsSnippet({ ...config, categories }, false); // mantiene al día la lista de AGENTS.md
   } catch (e) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return undefined;
+  }
+  // Mantiene al día la lista de categorías en los archivos de instrucciones que ya tengan el bloque.
+  // Si uno falla, la categoría ya está guardada: se avisa pero no se cancela.
+  for (const f of INSTRUCTION_FILES) {
+    try {
+      writeAgentsSnippet({ ...config, categories }, f, false);
+    } catch (e) {
+      vscode.window.showWarningMessage(`Hourlog: ${(e as Error).message}`);
+    }
   }
   vscode.window.showInformationMessage(`Hourlog: categoría «${name}» añadida.`);
   return name;
@@ -229,35 +237,70 @@ ${SNIPPET_END}
 `;
 }
 
-/** Escribe el bloque de Hourlog en AGENTS.md. Si `create` es false, solo actualiza un bloque que ya exista. */
-function writeAgentsSnippet(config: Config, create: boolean) {
-  const agents = path.join(config.root, 'AGENTS.md');
+/** Archivos de instrucciones donde puede ir el bloque. Claude Code lee CLAUDE.md; otros agentes, AGENTS.md. */
+const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const;
+
+/**
+ * Escribe el bloque de Hourlog en un archivo de instrucciones. Si `create` es false, solo actualiza un bloque
+ * que ya exista. Lanza un error si el archivo tiene una marca de Hourlog sin pareja (no lo toca).
+ */
+function writeAgentsSnippet(config: Config, fileName: string, create: boolean) {
+  const file = path.join(config.root, fileName);
   const snippet = agentSnippet(config);
-  let text = fs.existsSync(agents) ? fs.readFileSync(agents, 'utf8') : '';
+  let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const start = text.indexOf(SNIPPET_START);
   const end = text.indexOf(SNIPPET_END);
-  const hasBlock = start !== -1 && end > start;
+  if ((start === -1) !== (end === -1) || (start !== -1 && end < start)) {
+    throw new Error(`${fileName} tiene una marca de Hourlog sin su pareja; corrígela a mano y no se ha modificado.`);
+  }
+  const hasBlock = start !== -1;
   if (!hasBlock && !create) return;
   if (hasBlock) {
     text = text.slice(0, start) + snippet.trimEnd() + text.slice(end + SNIPPET_END.length);
   } else {
     text = text ? text.replace(/\s*$/, '\n\n') + snippet : snippet;
   }
-  fs.writeFileSync(agents, text, 'utf8');
+  fs.writeFileSync(file, text, 'utf8');
 }
 
 async function setupAgents(ctx: vscode.ExtensionContext) {
   const config = getConfig();
   if (!config) return;
+  const targets = await vscode.window.showQuickPick(
+    [
+      { label: 'AGENTS.md', description: 'Codex, Copilot, Cursor y otros agentes', picked: true },
+      { label: 'CLAUDE.md', description: 'Claude Code (no lee AGENTS.md)' },
+    ],
+    {
+      title: 'Hourlog: ¿dónde escribo las instrucciones para el agente?',
+      placeHolder: 'Si ya existe el archivo, solo se añade o actualiza el bloque de Hourlog',
+      canPickMany: true,
+      ignoreFocusOut: true,
+    },
+  );
+  if (!targets?.length) return; // cancelado: no se toca nada
+
   const hourlogDir = path.join(config.root, '.hourlog');
   fs.mkdirSync(hourlogDir, { recursive: true });
   fs.copyFileSync(ctx.asAbsolutePath(path.join('dist', 'hourlog.js')), path.join(hourlogDir, 'hourlog.js'));
   writeConfig(config.root, config);
 
-  writeAgentsSnippet(config, true);
-  vscode.window.showInformationMessage(
-    'Hourlog: creados .hourlog.json y .hourlog/hourlog.js, e instrucciones en AGENTS.md. Si usas CLAUDE.md, haz que lo importe o copia el bloque.',
-  );
+  const written: string[] = [];
+  const failed: string[] = [];
+  for (const t of targets) {
+    try {
+      writeAgentsSnippet(config, t.label, true);
+      written.push(t.label);
+    } catch (e) {
+      failed.push((e as Error).message);
+    }
+  }
+  if (written.length) {
+    vscode.window.showInformationMessage(
+      `Hourlog: creados .hourlog.json y .hourlog/hourlog.js, e instrucciones en ${written.join(' y ')}.`,
+    );
+  }
+  if (failed.length) vscode.window.showErrorMessage(`Hourlog: ${failed.join(' ')}`);
 }
 
 export function activate(ctx: vscode.ExtensionContext) {
@@ -327,13 +370,15 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (fs.existsSync(path.join(config.root, '.hourlog', 'hourlog.js'))) {
       const who = await vscode.window.showQuickPick(
         [
-          { label: 'Rellenarlo yo', agent: false },
-          { label: 'Que lo rellene el agente', description: 'copia al portapapeles la instrucción para tu agente', agent: true },
+          { label: 'Rellenarlo yo', action: 'self' },
+          { label: 'Que lo rellene el agente', description: 'copia al portapapeles la instrucción para tu agente', action: 'agent' },
+          { label: 'Descartar cronómetro', description: 'sin registrar nada', action: 'discard' },
         ],
         { title: 'Hourlog: parar cronómetro', ignoreFocusOut: true },
       );
       if (!who) return; // cancelado: el cronómetro sigue en marcha
-      if (who.agent) {
+      if (who.action === 'discard') return vscode.commands.executeCommand('hourlog.cancel'); // pide confirmación
+      if (who.action === 'agent') {
         await vscode.env.clipboard.writeText(AGENT_PROMPT);
         vscode.window.showInformationMessage(
           'Hourlog: instrucción copiada. Pégala en el chat de tu agente; el cronómetro sigue en marcha hasta que él ejecute "hourlog stop".',

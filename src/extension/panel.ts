@@ -84,6 +84,7 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
           description: `en marcha: ${Math.floor(mins / 60)}:${pad(mins % 60)}`,
           command: 'hourlog.stop',
         }),
+        node('Descartar cronómetro', { icon: 'trash', description: 'sin registrar', command: 'hourlog.cancel' }),
       );
     } else {
       items.push(node('Iniciar cronómetro', { icon: 'play', command: 'hourlog.start' }));
