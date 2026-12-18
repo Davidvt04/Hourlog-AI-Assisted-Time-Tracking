@@ -253,7 +253,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/",
     "build": "node esbuild.mjs",
-    "package": "npm run typecheck && npm test && npm run build && vsce package"
+    "vscode:prepublish": "npm run build",
+    "package": "npm run typecheck && npm test && vsce package"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

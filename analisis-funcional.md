@@ -288,7 +288,7 @@ Funcionalidad nueva y correcciones, por commit.
 | (sin commit) | Cambio | Bloqueo de archivo en todas las escrituras de CSV (RNF-04): cierra la limitación de que una propuesta añadida durante una reescritura podía perderse. |
 | (sin commit) | Cambio | Se eliminan los ajustes `hourlog.file` y `hourlog.categories`, que la CLI no leía y que creaban dos fuentes de verdad; quedan `.hourlog.json` y `.hourlog.local.json`. |
 | (sin commit) | Nueva | `category rename OLD NEW` en la CLI. Las pruebas pasan a cubrir el panel y la concurrencia real entre procesos. |
-| (sin commit) | Cambio | El flujo de publicación pasa de un token personal a *Trusted Publishing* (OIDC), tras revisar la guía oficial de publicación; se documentan los pasos manuales y lo pendiente (§9). |
+| (sin commit) | Cambio | El flujo de publicación pasa de un token personal a *Trusted Publishing* (OIDC), tras revisar la guía oficial de publicación; se documentan los pasos manuales y lo pendiente (§9). Se añaden `CHANGELOG.md` y el script `vscode:prepublish`. |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -306,7 +306,7 @@ Pasos que hace una persona, una sola vez:
 2. En la página del publicador, *Trusted Publishing* → *Create*: propietario `Davidvt04`, repositorio `Hourlog-AI-Assisted-Time-Tracking` (solo el nombre), archivo de flujo `publish.yml` y entorno vacío (el flujo no usa ninguno). Como el repositorio es público, no rige el plazo de 48 horas de los privados.
 3. Para publicar: subir la versión en `package.json`, commit, y `git tag v<versión>` + `git push --tags`.
 
-Pendiente: `CHANGELOG.md` (recomendado por la guía), `SUPPORT.md` (opcional) y un `vscode:prepublish` que ejecute el build. Si en el futuro se usan versiones preliminares (*pre-release*), la guía recomienda minor impar para ellas y par para las estables, y no admite etiquetas semver preliminares.
+`CHANGELOG.md` (recomendado por la guía; se publica con la extensión) describe 0.3.0 como la primera versión pública, y `vscode:prepublish` ejecuta el build antes de empaquetar, de modo que `vsce package` o `vsce publish` nunca usan un `dist/` desfasado. Pendiente: `SUPPORT.md` (opcional) y, al etiquetar, añadir la fecha a la entrada de 0.3.0 del changelog y subir su contenido con cada versión nueva. Si en el futuro se usan versiones preliminares (*pre-release*), la guía recomienda minor impar para ellas y par para las estables, y no admite etiquetas semver preliminares.
 
 **Limitaciones**
 
