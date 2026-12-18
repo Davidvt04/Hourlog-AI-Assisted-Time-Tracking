@@ -2,8 +2,13 @@
   "name": "hourlog",
   "displayName": "Hourlog: AI-Assisted Time Tracking",
   "description": "Track your hours, and your AI agents' hours, in one CSV per person, from the editor. Agents propose, you confirm.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "CAMBIAR-PUBLISHER",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Davidvt04/Hourlog-AI-Assisted-Time-Tracking.git"
+  },
   "icon": "media/logo.png",
   "galleryBanner": {
     "color": "#1e1b4b",
@@ -242,31 +247,13 @@
           "when": "false"
         }
       ]
-    },
-    "configuration": {
-      "title": "Hourlog",
-      "properties": {
-        "hourlog.file": {
-          "type": "string",
-          "default": "",
-          "description": "Path of the CSV relative to the workspace. Default: hourlog/entries/<person>.csv. The agents' CLI does not read this setting; for your own CSV use .hourlog.local.json."
-        },
-        "hourlog.categories": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "List of categories. If empty: code, documentation, meeting, review, presentation, other. The agents' CLI does not read this setting; it reads .hourlog.json."
-        }
-      }
     }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test test/",
     "build": "node esbuild.mjs",
-    "package": "npm run typecheck && npm test && npm run build && vsce package --allow-missing-repository --skip-license"
+    "package": "npm run typecheck && npm test && npm run build && vsce package"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

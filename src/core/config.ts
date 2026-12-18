@@ -73,7 +73,7 @@ function readJson(file: string): ConfigOverrides {
 /**
  * Name priority: overrides (--person flag) > .hourlog.local.json > .hourlog.json > git user.name > system user.
  * CSV priority: overrides > .hourlog.local.json > .hourlog.json > hourlog/entries/<person>.csv.
- * Categories are shared: overrides (VS Code setting) > .hourlog.json > defaults.
+ * Categories are shared by the whole team: .hourlog.json > defaults.
  */
 export function loadConfig(start: string, overrides: ConfigOverrides = {}): Config {
   const root = findConfigDir(start) ?? path.resolve(start);
@@ -91,11 +91,7 @@ export function loadConfig(start: string, overrides: ConfigOverrides = {}): Conf
   }
 
   const file = overrides.file || local.file || stored.file || `${DEFAULT_DIR}/entries/${slug(person)}.csv`;
-  const categories = overrides.categories?.length
-    ? overrides.categories
-    : stored.categories?.length
-      ? stored.categories
-      : DEFAULT_CATEGORIES;
+  const categories = stored.categories?.length ? stored.categories : DEFAULT_CATEGORIES;
   return {
     root,
     person,

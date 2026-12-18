@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { formatRow, parseCsv } from './csv.ts';
+import { withFileLock } from './lock.ts';
 
 export const COLUMNS = [
   'date',
@@ -162,7 +163,11 @@ function cleanEntry(entry: Entry, categories: string[]): Entry {
 /** Appends a row to the end of the file without rewriting it. Throws if the entry or the file are not valid. */
 export function appendEntry(file: string, entry: Entry, categories: string[]): Entry {
   const clean = cleanEntry(entry, categories);
+  // Locked: a rewrite running at the same time would otherwise overwrite the row we are adding.
+  return withFileLock(file, () => appendRow(file, clean));
+}
 
+function appendRow(file: string, clean: Entry): Entry {
   const header = formatRow(COLUMNS) + '\n';
   let prefix = '';
   if (!fs.existsSync(file) || fs.statSync(file).size === 0) {
@@ -185,6 +190,14 @@ export function appendEntry(file: string, entry: Entry, categories: string[]): E
  * and `undefined` leaves it as is. Refuses to touch files with invalid rows.
  */
 export function updateEntries(
+  file: string,
+  categories: string[],
+  fn: (entry: Entry, index: number) => Entry | null | undefined,
+): number {
+  return withFileLock(file, () => rewriteEntries(file, categories, fn));
+}
+
+function rewriteEntries(
   file: string,
   categories: string[],
   fn: (entry: Entry, index: number) => Entry | null | undefined,

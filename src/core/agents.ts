@@ -52,10 +52,11 @@ Categories are shared by the whole team. You can manage them like the person can
 \`\`\`
 node .hourlog/hourlog.js category list
 node .hourlog/hourlog.js category add "<name>"
+node .hourlog/hourlog.js category rename "<old>" "<new>"
 node .hourlog/hourlog.js category remove "<name>" [--move-to "<other>"] --confirm
 \`\`\`
 
-- Use \`category add\` only if the person asks you to, or if none of the existing categories fits what you did.
+- Use \`category add\` only if the person asks you to, or if none of the existing categories fits what you did. Use \`category rename\` only if the person asks you to; it renames the category in every person's entries too.
 - \`category remove\` also changes the CSV of every person (the entries that use it move to \`--move-to\`), and it cannot be undone. Never run it with \`--confirm\` on your own initiative: only if the person expressly asked you to remove that category. Without \`--confirm\` it refuses and tells you what would change.
 
 Proposals (the entries you record are saved as \`proposed\` and do not count until they are approved):
@@ -77,8 +78,9 @@ ${SNIPPET_END}
 /**
  * Writes the Hourlog block into an instruction file. If `create` is false, it only updates a block
  * that already exists. Throws if the file has an unpaired Hourlog marker (it does not touch it).
+ * Returns whether the file was written; it is left alone if it would not change.
  */
-export function writeAgentsSnippet(config: Pick<Config, 'root' | 'categories'>, fileName: string, create: boolean): void {
+export function writeAgentsSnippet(config: Pick<Config, 'root' | 'categories'>, fileName: string, create: boolean): boolean {
   const file = path.join(config.root, fileName);
   const snippet = agentSnippet(config);
   let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
@@ -88,11 +90,13 @@ export function writeAgentsSnippet(config: Pick<Config, 'root' | 'categories'>, 
     throw new Error(`${fileName} has an unpaired Hourlog marker; fix it by hand. The file was not modified.`);
   }
   const hasBlock = start !== -1;
-  if (!hasBlock && !create) return;
+  if (!hasBlock && !create) return false;
   if (hasBlock) {
     text = text.slice(0, start) + snippet.trimEnd() + text.slice(end + SNIPPET_END.length);
   } else {
     text = text ? text.replace(/\s*$/, '\n\n') + snippet : snippet;
   }
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return false;
   fs.writeFileSync(file, text, 'utf8');
+  return true;
 }

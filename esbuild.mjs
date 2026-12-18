@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
+
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 
 const common = { bundle: true, platform: 'node', target: 'node18', format: 'cjs', sourcemap: false };
 
@@ -9,12 +12,14 @@ await build({
   external: ['vscode'],
 });
 
-// CLI autocontenido: se copia al proyecto del usuario para que los agentes lo ejecuten con `node`.
+// Self-contained CLI: it is copied into the user's project so agents can run it with `node`.
 await build({
   ...common,
   entryPoints: ['src/cli/cli.ts'],
   outfile: 'dist/hourlog.js',
-  banner: { js: '#!/usr/bin/env node' },
+  // The marker lets the extension tell which version of the CLI a project has (see src/core/upgrade.ts).
+  banner: { js: `#!/usr/bin/env node\n// hourlog-cli-version:${version}` },
+  define: { __HOURLOG_VERSION__: JSON.stringify(version) },
 });
 
 console.log('Build OK');

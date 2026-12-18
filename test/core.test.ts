@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -18,10 +18,12 @@ import {
   type Entry,
 } from '../src/core/entries.ts';
 import { ensureGitignore } from '../src/core/gitignore.ts';
+import { lockFileFor, withFileLock } from '../src/core/lock.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
 import { buildStats, buildTeamStats } from '../src/core/stats.ts';
 import { readTeam, writeReport } from '../src/core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
+import { compareVersions, installedCliVersion, upgradeAgentSetup } from '../src/core/upgrade.ts';
 
 const cats = DEFAULT_CATEGORIES;
 const entry = (o: Partial<Entry> = {}): Entry => ({
@@ -532,6 +534,7 @@ test('cli: help and unknown commands', () => {
   assert.match(help.stdout, /--title/);
   assert.match(help.stdout, /hourlog cancel --confirm/);
   assert.match(help.stdout, /hourlog category remove/);
+  assert.match(help.stdout, /hourlog category rename/);
   assert.match(help.stdout, /hourlog approve/);
   assert.match(help.stdout, /hourlog stats \[--team\]/);
   assert.match(help.stdout, /hourlog report/);
@@ -870,4 +873,186 @@ test('team: writeReport never overwrites, and lists ignored rows; readTeam names
   assert.match(path.basename(a.file), /^report-2026-12-18-090507\.md$/);
   assert.match(a.content, /## Rows ignored because of errors\n\n- luis\.csv: row 3: /);
   assert.equal(writeReport(loadConfig(tmpDir(), { person: 'x' })), undefined);
+});
+
+test('lock: runs the function, releases the lock, and is re-entrant inside one process', () => {
+  const file = tmpFile();
+  assert.equal(withFileLock(file, () => withFileLock(file, () => 'inner')), 'inner');
+  assert.equal(fs.existsSync(lockFileFor(file)), false);
+  assert.throws(() => withFileLock(file, () => { throw new Error('boom'); }), /boom/);
+  assert.equal(fs.existsSync(lockFileFor(file)), false); // released even if the function fails
+  assert.equal(withFileLock(file, () => 1), 1);
+});
+
+test('lock: a lock left by a dead process is discarded once it is stale', () => {
+  const file = tmpFile();
+  fs.writeFileSync(lockFileFor(file), '');
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(lockFileFor(file), old, old);
+  assert.equal(withFileLock(file, () => 'ran', { staleMs: 1000, timeoutMs: 500 }), 'ran');
+  assert.equal(fs.existsSync(lockFileFor(file)), false);
+});
+
+test('lock: another process holding it makes us wait, then fail if it takes too long', async () => {
+  const file = tmpFile();
+  const lockModule = path.resolve('src/core/lock.ts').replace(/\\/g, '/');
+  const holder = spawn(
+    process.execPath,
+    ['--input-type=module', '-e', `import { withFileLock } from 'file:///${lockModule}'; withFileLock(process.argv[1], () => { console.log('held'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200); });`, file],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  );
+  await new Promise<void>((resolve) => holder.stdout.once('data', () => resolve()));
+  const t0 = Date.now();
+  assert.throws(() => withFileLock(file, () => 1, { timeoutMs: 150 }), /being modified by another process/);
+  assert.ok(Date.now() - t0 >= 140);
+  assert.equal(withFileLock(file, () => 'got it', { timeoutMs: 5000 }), 'got it'); // waits for the holder to finish
+  await new Promise((resolve) => holder.once('close', resolve));
+});
+
+test('concurrency: a row added while another process is rewriting the file is not lost', async () => {
+  const file = csvOf(tmpDir());
+  appendEntry(file, entry({ title: 'p1', status: 'proposed', with_agent: 'yes' }), cats);
+  const url = (p: string) => `file:///${path.resolve(p).replace(/\\/g, '/')}`;
+  // A slow rewrite: it has already read the file when it prints "reading", then it takes 700 ms to finish.
+  const script = `import { updateEntries } from '${url('src/core/entries.ts')}';
+    let first = true;
+    updateEntries(process.argv[1], ${JSON.stringify(cats)}, (e) => {
+      if (first) { first = false; console.log('reading'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); }
+      return { ...e, status: 'confirmed' };
+    });`;
+  const slow = spawn(process.execPath, ['--input-type=module', '-e', script, file], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise<void>((resolve) => slow.stdout.once('data', () => resolve()));
+  appendEntry(file, entry({ title: 'late' }), cats); // without the lock this row would be overwritten by the rewrite
+  await new Promise((resolve) => slow.once('close', resolve));
+  const { entries, errors } = readEntries(file, cats);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(entries.map((e) => [e.title, e.status]), [['p1', 'confirmed'], ['late', 'confirmed']]);
+});
+
+test('concurrency: several CLI processes adding and approving at once leave a valid file with every row', async () => {
+  const root = tmpDir();
+  const file = csvOf(root);
+  for (const t of ['p1', 'p2', 'p3']) appendEntry(file, entry({ title: t, status: 'proposed', with_agent: 'yes' }), cats);
+  const run = (...args: string[]) =>
+    new Promise<number | null>((resolve) =>
+      spawn(process.execPath, [path.resolve('src/cli/cli.ts'), ...args, '--person', 'ana'], { cwd: root, stdio: 'ignore' }).once('close', resolve),
+    );
+  const codes = await Promise.all([
+    ...Array.from({ length: 8 }, (_, i) => run('add', '--title', `c${i}`, '--description', 'd', '--minutes', '5')),
+    ...Array.from({ length: 4 }, () => run('approve', '--all', '--confirm')),
+  ]);
+  assert.deepEqual(codes.slice(0, 8), Array(8).fill(0));
+  const { entries, errors } = readEntries(file, cats);
+  assert.deepEqual(errors, []);
+  assert.equal(entries.length, 11);
+  assert.equal(fs.existsSync(lockFileFor(file)), false);
+});
+
+test('versions: compared numerically, and read from the marker of the CLI copy', () => {
+  assert.ok(compareVersions('0.10.0', '0.9.0') > 0);
+  assert.ok(compareVersions('0.3.0', '0.3.0') === 0);
+  assert.ok(compareVersions('1.0.0', '0.99.99') > 0);
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, 'a.js'), '#!/usr/bin/env node\n// hourlog-cli-version:1.2.3\ncode');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'no marker here');
+  assert.equal(installedCliVersion(path.join(dir, 'a.js')), '1.2.3');
+  assert.equal(installedCliVersion(path.join(dir, 'b.js')), undefined);
+});
+
+/** A project set up for agents with the given CLI copy, plus a "bundled" CLI to upgrade it to. */
+function upgradeProject(installed: string | null) {
+  const root = tmpDir();
+  fs.mkdirSync(path.join(root, '.hourlog'), { recursive: true });
+  if (installed !== null) fs.writeFileSync(path.join(root, '.hourlog', 'hourlog.js'), installed);
+  const bundled = path.join(tmpDir(), 'hourlog.js');
+  fs.writeFileSync(bundled, '#!/usr/bin/env node\n// hourlog-cli-version:0.3.0\nNEW');
+  return { root, bundled, config: { root, categories: ['a', 'b'] } };
+}
+
+test('upgrade: an older CLI copy and block are brought up to date; files without a block are not created', () => {
+  const { root, bundled, config } = upgradeProject('old cli without marker');
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), '# Mine\n\n<!-- hourlog:start -->\nold text\n<!-- hourlog:end -->\n\nTail\n');
+  const r = upgradeAgentSetup(config, bundled, '0.3.0');
+  assert.equal(r.upgraded, true);
+  assert.equal(r.from, 'older');
+  assert.deepEqual(r.files, ['.hourlog/hourlog.js', 'AGENTS.md']);
+  assert.equal(fs.readFileSync(path.join(root, '.hourlog', 'hourlog.js'), 'utf8'), fs.readFileSync(bundled, 'utf8'));
+  const md = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.match(md, /^# Mine/);
+  assert.match(md, /category rename/);
+  assert.match(md, /Valid categories: a, b\./);
+  assert.match(md, /Tail\n$/);
+  assert.doesNotMatch(md, /old text/);
+  assert.equal(fs.existsSync(path.join(root, 'CLAUDE.md')), false);
+  // already current: nothing else happens
+  assert.deepEqual(upgradeAgentSetup(config, bundled, '0.3.0'), { upgraded: false, files: [], warnings: [] });
+});
+
+test('upgrade: never downgrades, never touches a project that was not set up', () => {
+  const newer = upgradeProject('// hourlog-cli-version:0.9.0\nNEWER');
+  assert.equal(upgradeAgentSetup(newer.config, newer.bundled, '0.3.0').upgraded, false);
+  assert.match(fs.readFileSync(path.join(newer.root, '.hourlog', 'hourlog.js'), 'utf8'), /NEWER/);
+  const same = upgradeProject('// hourlog-cli-version:0.3.0\nSAME');
+  assert.equal(upgradeAgentSetup(same.config, same.bundled, '0.3.0').upgraded, false);
+
+  const bare = upgradeProject(null);
+  assert.equal(upgradeAgentSetup(bare.config, bare.bundled, '0.3.0').upgraded, false);
+  assert.equal(fs.existsSync(path.join(bare.root, '.hourlog', 'hourlog.js')), false);
+  assert.equal(upgradeAgentSetup({ root: tmpDir(), categories: [] }, bare.bundled, '0.3.0').upgraded, false);
+});
+
+test('upgrade: a file with a broken marker is reported but does not stop the CLI from being updated', () => {
+  const { root, bundled, config } = upgradeProject('old');
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'x\n<!-- hourlog:start -->\nno end\n');
+  const before = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
+  const r = upgradeAgentSetup(config, bundled, '0.3.0');
+  assert.equal(r.upgraded, true);
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /unpaired Hourlog marker/);
+  assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), before);
+});
+
+test('cli --version: prints the version, or "development" when run from the sources', () => {
+  assert.equal(cli(tmpDir(), '--version').stdout.trim(), 'development');
+});
+
+test('cli category rename: changes the list, every person\'s entries and the instruction block', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root, 'ana'), entry({ category: 'review' }), cats);
+  appendEntry(csvOf(root, 'luis'), entry({ category: 'review' }), cats);
+  appendEntry(csvOf(root, 'luis'), entry({ category: 'code' }), cats);
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), '<!-- hourlog:start -->\nx\n<!-- hourlog:end -->\n');
+  const r = cli(root, 'category', 'rename', 'Review', 'peer-review');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /"review" is now "peer-review" \(2 entries updated\)/);
+  const next = cats.map((c) => (c === 'review' ? 'peer-review' : c));
+  assert.deepEqual(loadConfig(root).categories, next); // same position in the list
+  assert.deepEqual(readEntries(csvOf(root, 'ana'), next).entries.map((e) => e.category), ['peer-review']);
+  assert.deepEqual(readEntries(csvOf(root, 'luis'), next).entries.map((e) => e.category), ['peer-review', 'code']);
+  assert.match(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), /peer-review/);
+  // changing only the capitalization is allowed
+  assert.equal(cli(root, 'category', 'rename', 'peer-review', 'Peer-Review').status, 0);
+  assert.ok(loadConfig(root).categories.includes('Peer-Review'));
+});
+
+test('cli category rename: bad names are explained and change nothing', () => {
+  const root = tmpDir();
+  assert.match(cli(root, 'category', 'rename', 'nope', 'x').stderr, /does not exist/);
+  assert.match(cli(root, 'category', 'rename', 'code').stderr, /needs the old and the new name/);
+  assert.match(cli(root, 'category', 'rename', 'code', 'meeting').stderr, /already exists/);
+  assert.match(cli(root, 'category', 'rename', 'code', '  ').stderr, /cannot be empty/);
+  assert.match(cli(root, 'category', 'rename', 'code', 'code').stderr, /already has that name/);
+  assert.equal(fs.existsSync(path.join(root, '.hourlog.json')), false);
+});
+
+test('cli category rename: if a CSV cannot be updated, the list and the entries are left as they were', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root, 'ana'), entry({ category: 'review' }), cats);
+  appendEntry(csvOf(root, 'luis'), entry({ category: 'review' }), cats);
+  fs.appendFileSync(csvOf(root, 'ana'), 'garbage\n'); // ana's file cannot be rewritten
+  const r = cli(root, 'category', 'rename', 'review', 'peer-review');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /was not renamed/);
+  assert.deepEqual(loadConfig(root).categories, [...cats]);
+  assert.deepEqual(readEntries(csvOf(root, 'luis'), cats).entries.map((e) => e.category), ['review']); // put back
 });

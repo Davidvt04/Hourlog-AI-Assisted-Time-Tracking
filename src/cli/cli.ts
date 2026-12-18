@@ -16,7 +16,10 @@ import { buildStats, buildTeamStats, type TeamStats } from '../core/stats.ts';
 import { readTeam, writeReport } from '../core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 
-const HELP = `Hourlog - time tracking
+declare const __HOURLOG_VERSION__: string | undefined; // set by the build (esbuild.mjs)
+const VERSION = typeof __HOURLOG_VERSION__ === 'undefined' ? 'development' : __HOURLOG_VERSION__;
+
+const HELP = `Hourlog ${VERSION} - time tracking
 
 Usage:
   hourlog start [--ago N]
@@ -30,6 +33,7 @@ Usage:
   hourlog report [--print]
   hourlog category list
   hourlog category add "name"
+  hourlog category rename "old" "new"
   hourlog category remove "name" [--move-to "other"] --confirm
   hourlog proposals
   hourlog approve (--row N | --all) --confirm
@@ -59,6 +63,8 @@ category list shows the valid categories. category add adds one (use it only if 
   if none fits). category remove deletes one and ALSO changes the CSV of every person: the entries
   that use it move to --move-to (required if any does). It cannot be undone, so it refuses without
   --confirm; use --confirm only if the person expressly asked you to remove that category.
+  category rename changes the name in the list and in the entries of every person (use it only if
+  the person asks).
   Both keep .hourlog.json and the AGENTS.md / CLAUDE.md blocks up to date.
 
 proposals lists the entries with status proposed in your CSV, with a row number. It changes nothing.
@@ -126,6 +132,7 @@ function parseCommandLine() {
         file: { type: 'string' },
         person: { type: 'string' },
         confirm: { type: 'boolean' },
+        version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -147,12 +154,44 @@ function parseCommandLine() {
 type Values = ReturnType<typeof parseCommandLine>['values'];
 type Cfg = ReturnType<typeof loadConfig>;
 
-function categoryCommand(config: Cfg, action: string | undefined, rawName: string | undefined, values: Values) {
+function categoryCommand(
+  config: Cfg,
+  action: string | undefined,
+  rawName: string | undefined,
+  rawNewName: string | undefined,
+  values: Values,
+) {
   const cats = config.categories;
   if (action === 'list') return console.log(cats.join('\n'));
-  if (action !== 'add' && action !== 'remove') fail('use "category list", "category add NAME" or "category remove NAME".');
+  if (action !== 'add' && action !== 'remove' && action !== 'rename') {
+    fail('use "category list", "category add NAME", "category rename OLD NEW" or "category remove NAME".');
+  }
   if (rawName === undefined) fail(`category ${action} needs the name of the category.`);
   const name = rawName.trim();
+
+  if (action === 'rename') {
+    const current = normalizeCategory(name, cats);
+    if (!current) fail(`category "${name}" does not exist. Valid categories: ${cats.join(', ')}.`);
+    if (rawNewName === undefined) fail('category rename needs the old and the new name: category rename "old" "new".');
+    const next = rawNewName.trim();
+    const problem = categoryNameError(next, cats, current);
+    if (problem) fail(`${problem}: "${next}". Valid categories: ${cats.join(', ')}.`);
+    if (next === current) fail(`"${current}" already has that name. Nothing was changed.`);
+    // Both names are valid while the entries move, so a failure half way never leaves invalid rows.
+    const during = { ...config, categories: [...cats, next] };
+    saveCategoryList(config, during.categories);
+    const { moved, failed } = moveEntries(during, current, next);
+    if (failed.length) {
+      moveEntries(during, next, current); // best effort: put back what was already moved
+      saveCategoryList(config, cats);
+      fail(`"${current}" was not renamed because these files could not be updated: ${failed.join(' | ')}`);
+    }
+    const final = cats.map((c) => (c === current ? next : c));
+    const warnings = saveCategoryList(config, final);
+    console.log(`Category "${current}" is now "${next}" (${moved} ${moved === 1 ? 'entry' : 'entries'} updated). Valid categories: ${final.join(', ')}.`);
+    for (const w of warnings) console.error(`Warning: ${w}`);
+    return;
+  }
 
   if (action === 'add') {
     const problem = categoryNameError(name, cats);
@@ -322,6 +361,7 @@ function proposalCommand(config: Cfg, command: 'proposals' | 'approve' | 'reject
 function main() {
   const { values, positionals } = parseCommandLine();
   const command = positionals[0];
+  if (values.version) return console.log(VERSION);
   if (!command || values.help) return console.log(HELP);
 
   const config = loadConfig(process.cwd(), { file: values.file, person: values.person });
@@ -335,7 +375,7 @@ function main() {
   if (command === 'list') return listCommand(config, values);
   if (command === 'stats') return statsCommand(config, values);
   if (command === 'report') return reportCommand(config, values);
-  if (command === 'category') return categoryCommand(config, positionals[1], positionals[2], values);
+  if (command === 'category') return categoryCommand(config, positionals[1], positionals[2], positionals[3], values);
   if (command === 'proposals' || command === 'approve' || command === 'reject') {
     return proposalCommand(config, command, values);
   }

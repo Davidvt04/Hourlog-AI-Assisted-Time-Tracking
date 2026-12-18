@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { INSTRUCTION_FILES, writeAgentsSnippet } from '../core/agents.ts';
 import { categoryNameError, countCategory, moveEntries, saveCategoryList } from '../core/categories.ts';
+import { upgradeAgentSetup } from '../core/upgrade.ts';
 import { loadConfig, updateLocalConfig, updateStoredConfig, type Config } from '../core/config.ts';
 import { ensureGitignore } from '../core/gitignore.ts';
 import {
@@ -21,19 +22,35 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
+/**
+ * A project that was set up for agents keeps its own copy of the CLI and of the instruction block. When the
+ * extension is newer, it brings both up to date, so the agents never work with outdated commands.
+ */
+function upgradeProject(ctx: vscode.ExtensionContext) {
+  const config = getConfig(true);
+  if (!config) return;
+  try {
+    const result = upgradeAgentSetup(config, ctx.asAbsolutePath(path.join('dist', 'hourlog.js')), ctx.extension.packageJSON.version);
+    for (const w of result.warnings) vscode.window.showWarningMessage(`Hourlog: ${w}`);
+    if (result.upgraded) {
+      vscode.window.showInformationMessage(
+        `Hourlog: the agent CLI and instructions in this project were updated to ${result.to} (${result.files.join(', ')}). You may want to commit them.`,
+      );
+    }
+  } catch (e) {
+    vscode.window.showWarningMessage(`Hourlog: could not update the agent CLI in this project: ${(e as Error).message}`);
+  }
+}
+
 function getConfig(quiet = false): Config | undefined {
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (!folder) {
     if (!quiet) vscode.window.showErrorMessage('Hourlog needs an open folder to save the hours CSV.');
     return undefined;
   }
-  const s = vscode.workspace.getConfiguration('hourlog');
   try {
     // The name is not read from VS Code settings: the agents' CLI cannot see them. It goes in .hourlog.local.json.
-    return loadConfig(folder.uri.fsPath, {
-      file: s.get<string>('file'),
-      categories: s.get<string[]>('categories'),
-    });
+    return loadConfig(folder.uri.fsPath);
   } catch (e) {
     if (!quiet) vscode.window.showErrorMessage((e as Error).message);
     return undefined;
@@ -43,15 +60,10 @@ function getConfig(quiet = false): Config | undefined {
 const SCOPE_KEY = 'hourlog.statsScope';
 const NEW_CATEGORY = '$(add) New category…';
 
-/** Saves the category list where it is read: .hourlog.json (read by the CLI), the VS Code setting if it is in use, and the instruction files. */
-async function saveCategories(config: Config, categories: string[]): Promise<void> {
+/** Saves the category list in .hourlog.json (which the CLI reads too) and in the instruction files. */
+function saveCategories(config: Config, categories: string[]): void {
   // If an instruction file cannot be updated, the categories are already saved: a warning is shown but nothing is cancelled.
   const warnings = saveCategoryList(config, categories);
-  // The VS Code setting, if in use, takes priority in the extension.
-  const setting = vscode.workspace.getConfiguration('hourlog');
-  if (setting.get<string[]>('categories')?.length) {
-    await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
-  }
   for (const w of warnings) vscode.window.showWarningMessage(`Hourlog: ${w}`);
 }
 
@@ -69,7 +81,7 @@ async function addCategory(config: Config): Promise<string | undefined> {
   if (raw === undefined) return undefined;
   const name = raw.trim();
   try {
-    await saveCategories(config, [...config.categories, name]);
+    saveCategories(config, [...config.categories, name]);
   } catch (e) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return undefined;
@@ -95,7 +107,7 @@ async function renameCategory(config: Config) {
   const name = raw?.trim();
   if (!name || name === old) return;
   try {
-    await saveCategories(config, config.categories.map((c) => (c === old ? name : c)));
+    saveCategories(config, config.categories.map((c) => (c === old ? name : c)));
   } catch (e) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return;
@@ -147,7 +159,7 @@ async function deleteCategory(config: Config) {
     }
   }
   try {
-    await saveCategories(config, others);
+    saveCategories(config, others);
   } catch (e) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return;
@@ -414,7 +426,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   });
   const refreshPanels = () => panels.forEach((p) => p.refresh());
 
-  // Refreshes the panel when any CSV changes (also when an agent writes) or the settings change.
+  // Refreshes the panel when any CSV or the configuration changes (also when an agent writes).
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.csv');
   watcher.onDidChange(() => refreshPanels());
   watcher.onDidCreate(() => refreshPanels());
@@ -424,11 +436,13 @@ export function activate(ctx: vscode.ExtensionContext) {
   timerWatcher.onDidChange(() => render());
   timerWatcher.onDidCreate(() => render());
   timerWatcher.onDidDelete(() => render());
-  ctx.subscriptions.push(
-    watcher,
-    timerWatcher,
-    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('hourlog') && refreshPanels()),
-  );
+  // .hourlog.json (categories) and .hourlog.local.json (name, file) may be changed by an agent's CLI too.
+  const configWatcher = vscode.workspace.createFileSystemWatcher('**/.hourlog{,.local}.json');
+  configWatcher.onDidChange(() => refreshPanels());
+  configWatcher.onDidCreate(() => refreshPanels());
+  configWatcher.onDidDelete(() => refreshPanels());
+  ctx.subscriptions.push(watcher, timerWatcher, configWatcher);
+  upgradeProject(ctx);
 
   const render = () => {
     panels[0].refresh(); // only the actions section shows the timer

@@ -122,7 +122,7 @@ La CLI se ejecuta con `node .hourlog/hourlog.js <comando>`. Siempre crea `with_a
 | RF-50 | `start [--ago N]` inicia el cronómetro (el mismo `.hourlog/timer.json` que usa la extensión); con `--ago N` empieza N minutos atrás (entero de 0 a 1440). Si ya hay uno en marcha, falla con un error claro que indica desde cuándo y no lo modifica; un `--ago` inválido tampoco crea nada. | sí |
 | RF-51 | `status` informa de si hay un cronómetro en marcha, desde qué hora y cuánto lleva. No modifica nada y sale con código 0 en ambos casos. | sí |
 | RF-52 | `cancel --confirm` descarta el cronómetro en marcha **sin registrar nada**; el tiempo se pierde. Sin `--confirm` se niega: no cambia nada y avisa de cuánto tiempo se perdería, desde qué hora corría y cómo confirmarlo. Si no hay cronómetro, falla aunque se dé `--confirm`. La CLI no puede comprobar que la persona lo pidió: es una convención que fija el bloque de instrucciones (RF-40). | sí |
-| RF-53 | **Categorías desde la CLI**, con los mismos efectos que en la interfaz: `category list` las muestra; `category add NAME` valida el nombre (no vacío, máx. 40, sin duplicar) y la añade; `category remove NAME [--move-to OTRA] --confirm` la elimina. Eliminar exige `--move-to` si alguna entrada la usa, mueve esas entradas **en el CSV de todas las personas**, no deja eliminar la última y, si algún CSV no se puede actualizar, no elimina nada. Sin `--confirm` se niega y explica qué cambiaría. Los tres actualizan `.hourlog.json` y el bloque de `AGENTS.md` y `CLAUDE.md` que ya exista. El ajuste `hourlog.categories`, si está en uso, tiene prioridad en la extensión y la CLI no lo lee. | sí |
+| RF-53 | **Categorías desde la CLI**, con los mismos efectos que en la interfaz: `category list` las muestra; `category add NAME` valida el nombre (no vacío, máx. 40, sin duplicar) y la añade; `category rename OLD NEW` la renombra en la lista (misma posición) y en las entradas de todos los CSV (acepta cambiar solo mayúsculas; durante el cambio valen ambos nombres, y si algún CSV falla deja todo como estaba); `category remove NAME [--move-to OTRA] --confirm` la elimina. Eliminar exige `--move-to` si alguna entrada la usa, mueve esas entradas **en el CSV de todas las personas**, no deja eliminar la última y, si algún CSV no se puede actualizar, no elimina nada. Sin `--confirm` se niega y explica qué cambiaría. Todos actualizan `.hourlog.json` y el bloque de `AGENTS.md` y `CLAUDE.md` que ya exista. `rename` no pide `--confirm` (es reversible), pero el bloque de instrucciones dice que solo se use si la persona lo pide. | sí |
 | RF-54 | **Propuestas desde la CLI:** `proposals` lista las propuestas de tu CSV con su número de fila (no modifica nada). `approve` y `reject` actúan sobre una fila (`--row N`) o sobre todas (`--all`) y **exigen `--confirm`**; sin él se niegan y muestran qué entradas afectarían. Solo actúan sobre propuestas de tu propio CSV (una confirmada no se puede aprobar ni rechazar por aquí), rechazar elimina la fila, y si la fila cambió desde que se listó no se toca nada (RF-44). `--confirm` equivale a «la persona lo ha aprobado expresamente»: la CLI no puede comprobarlo, es una convención que fija el bloque de instrucciones (RF-40). | sí |
 | RF-55 | **Consultar horas desde la CLI** (solo lectura): `list [--from] [--to] [--status proposed\|confirmed] [--team] [--json]` muestra las entradas con su número de fila (el que usan `approve` y `reject`; con `--team`, la fila es de cada CSV, precedida del nombre). Valida las fechas (reales, `--from` no posterior a `--to`) y el estado. Las filas con errores se ignoran con un aviso por la salida de error, sin fallar. | sí |
 | RF-56 | `stats [--team] [--json]` da hoy, semana (lunes a domingo), mes, total, tiempo con agente (y %), propuestas sin confirmar y desglose por categoría y referencia, con el mismo código que el panel, así que las cifras coinciden. Solo cuentan las confirmadas. Con `--team` suma todas las personas y añade el desglose por persona. | sí |
@@ -160,7 +160,7 @@ La CLI se ejecuta con `node .hourlog/hourlog.js <comando>`. Siempre crea `with_a
 | RF-24 | **Renombrar:** cambia el nombre en la lista y actualiza las filas que la usan, confirmadas y propuestas, en todos los CSV de la carpeta. Si algún archivo no se puede actualizar, avisa y lo lista. | parcial |
 | RF-25 | **Eliminar:** si la usan entradas, obliga a elegir otra categoría a la que moverlas; pide confirmación; si no logra moverlas, no elimina. Siempre debe quedar al menos una categoría. | parcial |
 | RF-26 | «Manage categories» (panel y paleta) agrupa las tres acciones. | — |
-| RF-27 | Los cambios se guardan en `.hourlog.json` (lo lee la CLI), en el ajuste `hourlog.categories` si está en uso y en el bloque de instrucciones de `AGENTS.md` y `CLAUDE.md` si ya lo tienen. | parcial |
+| RF-27 | Los cambios se guardan en `.hourlog.json` (lo lee también la CLI, así que hay una única fuente de verdad) y en el bloque de instrucciones de `AGENTS.md` y `CLAUDE.md` si ya lo tienen. Ya no existen los ajustes de VS Code `hourlog.file` y `hourlog.categories`. | parcial |
 
 ### 4.6 Panel lateral
 
@@ -173,7 +173,7 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RF-30 | **Statistics** (solo confirmadas, de tu CSV salvo en modo equipo, RF-46): hoy, esta semana (lunes a domingo), este mes, total y tiempo con agente con su porcentaje; desplegables por categoría y por referencia (las 5 primeras) con su porcentaje; aviso del número de propuestas sin confirmar. | sí (cálculo) |
 | RF-46 | **Estadísticas del equipo:** el primer elemento de *Statistics* es un interruptor entre «Just me» (tu CSV) y «Team (all people)», que suma todos los CSV de la carpeta de entradas. En modo equipo se añade el desglose «By person» (de mayor a menor; incluye a quien aún tiene 0 h), con su porcentaje. La opción elegida se recuerda por proyecto. | sí (cálculo) |
 | RF-47 | En modo equipo, si algún CSV tiene filas con errores, se avisa con los nombres de los archivos; esas filas no se cuentan. | — |
-| RF-31 | El panel se actualiza al cambiar cualquier CSV (también cuando escribe un agente) o los ajustes. | — |
+| RF-31 | El panel se actualiza al cambiar cualquier CSV o `.hourlog.json` / `.hourlog.local.json` (también cuando escribe un agente o su CLI). | — |
 
 ### 4.7 Informe
 
@@ -192,6 +192,7 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RF-37 | «Set up for AI agents» pregunta dónde escribir las instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Cancelar no modifica nada. | — |
 | RF-38 | Además copia la CLI a `.hourlog/hourlog.js` y escribe en `.hourlog.json` solo las categorías. | — |
 | RF-48 | **Set my name** (comando y elemento «Person: …» de la sección *Hours*): guarda el nombre en `.hourlog.local.json`. Si el nombre cambia y tu CSV por defecto cambia con él, ofrece renombrar el CSV actual para no perder las entradas. «Set up for AI agents» lo pregunta si el nombre no estaba fijado. | parcial |
+| RF-58 | **Actualización automática del proyecto:** al activarse, si el proyecto ya tiene `.hourlog/hourlog.js` y la extensión es más nueva, sustituye esa copia y refresca el bloque de instrucciones en los archivos que ya lo tienen, y avisa de qué archivos cambió para que se puedan subir a Git. La CLI lleva su versión en una marca (`hourlog-cli-version:X.Y.Z`; una copia sin marca se considera más antigua). **Nunca baja de versión** (un compañero con una extensión más nueva puede haber subido una copia más reciente), no crea nada en un proyecto que no se configuró y no reescribe archivos que no cambian. `hourlog --version` muestra la versión. | sí |
 | RF-49 | «Set up for AI agents» y «Set my name» añaden `.hourlog/timer.json` y `.hourlog.local.json` al `.gitignore` si el proyecto usa Git (hay `.git` o ya hay `.gitignore`). Solo añaden las líneas que faltan, sin duplicar ni tocar el resto, y respetan los saltos de línea del archivo. | sí |
 | RF-39 | Si el archivo de instrucciones existe, solo se añade o actualiza el bloque de Hourlog y no se toca el resto; es idempotente. Si hay una marca de inicio o fin sin pareja, no modifica el archivo y avisa. | — |
 | RF-40 | El bloque indica al agente: cerrar con `stop` cuando la persona inició el cronómetro; iniciar el cronómetro con `start` solo si la persona lo pide, consultar con `status`, no escribir `timer.json` a mano y no descartar nunca un cronómetro por iniciativa propia (`cancel --confirm` solo si la persona lo pide expresamente); usar `add` solo si no hay cronómetro o la persona lo pide; no inventar duraciones; no editar los CSV a mano; no aprobar ni rechazar propuestas por iniciativa propia (RF-54), ni quitar categorías por iniciativa propia (RF-53); añadir categorías solo si la persona lo pide o ninguna encaja; usar solo las categorías listadas; para consultar horas, usar `list`, `stats` y `report` en lugar de leer o sumar los CSV, y generar un informe solo si la persona lo pide. | sí |
@@ -220,11 +221,11 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RNF-01 | Privacidad | Funciona sin cuentas ni red. Los datos no salen del proyecto. |
 | RNF-02 | Interoperabilidad | CSV RFC 4180 en UTF-8. Al leer tolera BOM y saltos CRLF. Se abre en Google Sheets, LibreOffice y GitHub; Excel en español espera `;`, por lo que hay que importarlo con *Datos → Desde texto/CSV*. |
 | RNF-03 | Integridad | Añadir escribe solo al final. Reescribir usa un archivo temporal y renombra. Nunca modifica un archivo que no tenga la cabecera de Hourlog. Valida antes de escribir. |
-| RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, editar, eliminar, renombrar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. La comprobación de posición y contenido (RF-44) evita editar la fila equivocada, pero no este caso. |
+| RNF-04 | Concurrencia | Un archivo por persona. Toda escritura (añadir y reescribir) toma un **bloqueo exclusivo** del archivo, de modo que una fila que llega mientras otro proceso reescribe no se pierde. El bloqueo es un archivo en la carpeta temporal del sistema, identificado por la ruta (no ensucia el proyecto ni Git), reentrante dentro de un proceso, espera hasta 5 s y se descarta si tiene más de 30 s (proceso muerto). Cubre procesos de la misma máquina; no protege un CSV compartido por red o sincronización en la nube entre máquinas distintas. La comprobación de posición y contenido (RF-44) evita además editar la fila equivocada. |
 | RNF-05 | Compatibilidad | VS Code 1.90 o superior. La CLI es un único archivo que se ejecuta con `node` (compilado para Node 18). Desarrollo y tests requieren Node 22.18 o superior. |
-| RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro) no depende de VS Code y lo comparten la extensión y la CLI. |
-| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 67 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
-| RNF-08 | Usabilidad | Interfaz en español. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
+| RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro, bloqueo, actualización) no depende de VS Code y lo comparten la extensión y la CLI. |
+| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 87 pruebas automáticas sobre el núcleo, la CLI (también con procesos concurrentes reales) y el panel lateral, que se prueba con un `vscode` simulado (`test/support/`). Los formularios de `extension.ts` (cuadros de entrada y selectores) no tienen pruebas automáticas. |
+| RNF-08 | Usabilidad | Interfaz en inglés. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
 | RNF-09 | Fiabilidad de errores | Los errores explican el motivo y qué hacer (por ejemplo, la categoría no válida lista las válidas). La CLI sale con código 1 en error. |
 | RNF-10 | Rendimiento | Cada refresco del panel lee los CSV completos. Previsto para archivos de cientos o pocos miles de filas; **no se ha medido**. |
 | RNF-11 | Seguridad | Un agente no puede confirmar sus propias entradas por la CLI (RN-02). Un agente que edite el CSV a mano sí podría; el bloque de instrucciones se lo prohíbe pero no hay mecanismo técnico. |
@@ -237,6 +238,8 @@ src/
     csv.ts       Lectura y escritura RFC 4180
     entries.ts   Modelo, validación, añadir, reescribir, reasignar categoría
     team.ts      Lectura de los CSV de todas las personas y generación del informe (extensión y CLI)
+    lock.ts      Bloqueo de archivo para las escrituras
+    upgrade.ts   Actualización de la CLI y del bloque de instrucciones de un proyecto
     categories.ts  Validar, contar, mover y guardar categorías (extensión y CLI)
     agents.ts    Bloque de instrucciones para agentes y su escritura en AGENTS.md / CLAUDE.md
     report.ts    Informe en Markdown y formato de tiempos
@@ -281,6 +284,10 @@ Funcionalidad nueva y correcciones, por commit.
 | `e383c6b` | Corrección | Los errores de la línea de comandos (opción desconocida, valor ausente o que empieza por guion) se explican con claridad en lugar de mostrar los mensajes internos de Node. |
 | (sin commit) | Nueva | Los agentes pueden **gestionar categorías** (`category list/add/remove`) y **aprobar o rechazar propuestas** (`proposals`, `approve`, `reject`), siempre con `--confirm` para lo que no se puede deshacer y con instrucciones de hacerlo solo si la persona lo pide expresamente. Cambia el principio anterior de que el agente solo propone: ahora puede cerrar el ciclo, pero la aprobación sigue siendo de la persona por convención, no por mecanismo (ver §9). |
 | (sin commit) | Nueva | Los agentes pueden consultar las horas: `list`, `stats` y `report`, con `--team` para todo el equipo y `--json` en los dos primeros. Son de solo lectura (salvo que `report` crea un archivo) y reutilizan el código del panel y del informe, que pasa a `core/team.ts`. Con `--team` el agente ve títulos y horas de todos, que ya están en los CSV compartidos. |
+| (sin commit) | Nueva | Actualización automática de la CLI y del bloque de instrucciones al abrir un proyecto con una extensión más nueva (RF-58), con marca de versión en la CLI. La versión pasa a 0.3.0 para poder distinguir las copias anteriores. |
+| (sin commit) | Cambio | Bloqueo de archivo en todas las escrituras de CSV (RNF-04): cierra la limitación de que una propuesta añadida durante una reescritura podía perderse. |
+| (sin commit) | Cambio | Se eliminan los ajustes `hourlog.file` y `hourlog.categories`, que la CLI no leía y que creaban dos fuentes de verdad; quedan `.hourlog.json` y `.hourlog.local.json`. |
+| (sin commit) | Nueva | `category rename OLD NEW` en la CLI. Las pruebas pasan a cubrir el panel y la concurrencia real entre procesos. |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -294,9 +301,9 @@ Funcionalidad nueva y correcciones, por commit.
 **Limitaciones**
 
 - Solo se usa la primera carpeta del espacio de trabajo.
+- El bloqueo de archivos (RNF-04) solo coordina procesos de la misma máquina.
 - **El «con aprobación de la persona» de la CLI es una convención.** `--confirm` no prueba que la persona haya aprobado: un agente que ignore las instrucciones puede aprobar sus propias propuestas, quitar una categoría (y mover las entradas de todo el equipo) o descartar un cronómetro. Las barreras son el `--confirm` explícito, los mensajes de rechazo que muestran qué cambiaría y el bloque de instrucciones. Si se quisiera impedirlo de verdad, la aprobación tendría que pasar por la interfaz (por ejemplo, un código de un solo uso mostrado en VS Code).
 - No hay compatibilidad con el formato en español anterior: los CSV antiguos hay que migrarlos (cabecera y valores), y los proyectos configurados con la versión anterior deben ejecutar «Set up for AI agents» de nuevo, porque el bloque de instrucciones y la CLI usan las opciones antiguas.
-- Los ajustes `hourlog.file` y `hourlog.categories` de VS Code no los lee la CLI de los agentes; para el CSV propio usa `.hourlog.local.json`.
 - Un `.hourlog.json` antiguo con `file` fijado hace que cambiar el nombre no cambie el CSV: hay que quitar ese `file`.
 - En las estadísticas de equipo, el nombre de cada persona es el del archivo CSV (`ana.csv` es «ana»), y solo se suman los CSV de la carpeta del tuyo.
 - Un cronómetro que supera 24 h no se puede registrar tal cual: los minutos de la entrada no pueden pasar de 1440.
@@ -310,8 +317,7 @@ Funcionalidad nueva y correcciones, por commit.
 
 - Servidor MCP para que los agentes registren sin usar la CLI.
 - Informe por rango de fechas, persona o categoría.
-- Bloqueo o detección de cambios para las reescrituras (RNF-04).
-- Pruebas automáticas de la interfaz.
+- Pruebas automáticas de los formularios de la extensión (hoy solo se prueba el panel).
 
 ---
 

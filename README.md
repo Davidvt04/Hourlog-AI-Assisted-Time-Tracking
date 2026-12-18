@@ -45,7 +45,7 @@ There are two files at the root of the project:
 - **`.hourlog.json`** is shared and committed to Git. It only holds the `categories`, so the whole team uses the same list. "Set up for AI agents" creates it.
 - **`.hourlog.local.json`** is personal and **not committed** (it is added to `.gitignore` automatically). It holds your `person`, which names your CSV, and optionally `file`. "Set my name" creates it, and both the extension and the agents' CLI read it, so both always write to the same CSV. Without it, the name comes from `git config user.name` or the system user, and the panel warns you.
 
-The settings `hourlog.file` and `hourlog.categories` also exist, but the agents' CLI does not read them. Default categories: code, documentation, meeting, review, presentation, other.
+There are no VS Code settings for these: everything lives in those two files, which the extension and the agents' CLI both read. Default categories: code, documentation, meeting, review, presentation, other.
 
 **What to commit to Git:** the CSVs in `hourlog/entries/`, `.hourlog.json`, `.hourlog/hourlog.js` and `AGENTS.md` or `CLAUDE.md`. **Not** `.hourlog/timer.json` (the running timer) or `.hourlog.local.json`; the extension adds them to `.gitignore`. On GitLab or any other host it is the same, because `.gitignore` is a Git feature.
 
@@ -63,6 +63,7 @@ node .hourlog/hourlog.js stats --team
 node .hourlog/hourlog.js report --print
 node .hourlog/hourlog.js category list
 node .hourlog/hourlog.js category add "design"
+node .hourlog/hourlog.js category rename "design" "ux"
 node .hourlog/hourlog.js category remove "design" --move-to other --confirm
 node .hourlog/hourlog.js proposals
 node .hourlog/hourlog.js approve --row 3 --confirm
@@ -75,13 +76,18 @@ node .hourlog/hourlog.js reject --row 3 --confirm
 
 **Reading the hours.** Three read-only commands let an agent see the hours without opening the CSVs. `list` shows entries with the row numbers that `approve` and `reject` use (filters: `--from`, `--to`, `--status proposed|confirmed`). `stats` gives today, week, month, total, share with an agent, and the breakdown by category and reference. Both show only your own hours by default; `--team` covers everyone (and `stats --team` adds the breakdown by person); `--json` makes the output machine-readable. `report` writes the same Markdown report as VS Code, for everyone, to a new file in `hourlog/reports/`, and prints its path (`--print` also prints the content). The numbers are computed by the same code as the panel, so they always agree. With `--team` an agent can see everyone's titles and hours, which are in the shared CSVs anyway.
 
-**Categories.** Agents can manage them like you can, except rename. `category list` shows them, `category add` adds one (it should only do so if you ask, or if none fits), and `category remove` deletes one. Removing also rewrites **every person's CSV** (the entries that use it move to `--move-to`, which is required if any does) and cannot be undone, so it refuses without `--confirm` and says what would change. All three keep `.hourlog.json` and the `AGENTS.md` / `CLAUDE.md` blocks up to date. If you use the `hourlog.categories` setting, it takes priority in the extension and the CLI does not read it.
+**Categories.** Agents can manage them like you can. `category list` shows them, `category add` adds one (it should only do so if you ask, or if none fits), `category rename "old" "new"` renames one everywhere (also only if you ask), and `category remove` deletes one. Removing also rewrites **every person's CSV** (the entries that use it move to `--move-to`, which is required if any does) and cannot be undone, so it refuses without `--confirm` and says what would change. All three keep `.hourlog.json` and the `AGENTS.md` / `CLAUDE.md` blocks up to date.
 
 **Approving proposals.** `proposals` lists the pending ones in your CSV with a row number. `approve` and `reject` take `--row N` (or `--all`) and refuse without `--confirm`, showing the entries they would touch; `reject` deletes the entry. They only work on proposals in your own CSV. The instruction block tells agents to use `--confirm` only after you have expressly told them, in the conversation, to approve or reject that proposal.
 
 **Important:** `--confirm` is a convention, not a lock. The CLI cannot check that you really approved anything, so an agent that ignores its instructions could approve its own proposals. If you need a guarantee, review the proposals in VS Code and treat agent approvals as a convenience.
 
 The CLI always creates `with_agent=yes` and `status=proposed`, and validates the data before writing. Mistakes on the command line (an unknown option, a missing value) are explained in plain words; run `hourlog --help` to see everything.
+
+## Updates and concurrency
+
+- **A project keeps its own copy of the CLI** (`.hourlog/hourlog.js`) and of the instruction block. When you open it with a newer extension, both are updated automatically and a message lists the files that changed, so you can commit them. It never goes back to an older version, and it never touches a project that was not set up. `hourlog --version` tells you which one a project has.
+- **Two processes cannot overwrite each other.** Every write to a CSV takes an exclusive lock (a small file in the system's temp folder, not in your project), so a proposal an agent adds while you edit or approve something is not lost. It coordinates processes on the same machine; it does not protect a CSV synced between different machines.
 
 ## Development
 
