@@ -1,0 +1,313 @@
+# Hourlog: análisis funcional
+
+Extensión de VS Code para registrar horas de trabajo, propias y de agentes de IA, en un CSV por persona.
+
+- **Versión analizada:** 0.2.1 (6 commits, de `317c424` a `ab6506f`).
+- **Fecha:** 2026-12-18.
+- **Origen:** nace de la necesidad de registrar horas en un proyecto de la asignatura (ver el [anexo A](#anexo-a-contexto-de-la-asignatura)), pero la herramienta es independiente y reutilizable: no usa vocabulario propio de ese proyecto.
+
+## 1. Introducción
+
+### 1.1 Propósito
+
+Registrar el tiempo dedicado a un proyecto desde el propio editor, incluyendo el que se trabaja con agentes de IA, sin cuentas ni servicios externos. Los datos quedan en archivos CSV dentro del repositorio, legibles con cualquier herramienta y versionables con Git.
+
+### 1.2 Alcance
+
+Incluye: cronómetro, entradas manuales, registro por agentes mediante una CLI, revisión de las propuestas de los agentes, gestión de categorías, panel lateral con últimas entradas y estadísticas, informe en Markdown y configuración del proyecto para agentes.
+
+No incluye: sincronización con Clockify, Toggl u otros servicios; edición o borrado de entradas ya confirmadas desde la interfaz; facturación o tarifas; informes por rango de fechas; servidor MCP (ver [pendientes](#9-limitaciones-conocidas-y-pendiente)).
+
+### 1.3 Actores
+
+| Actor | Descripción |
+| --- | --- |
+| **Persona** | Usuario de VS Code que registra su tiempo y revisa lo que proponen los agentes. |
+| **Agente de IA** | Programa que trabaja con la persona (Claude Code, Codex, Copilot, etc.) y registra entradas ejecutando la CLI. Solo puede **proponer**. |
+| **Revisor** | Quien lee el informe. Es la persona misma o un tercero (por ejemplo, un profesor). |
+
+### 1.4 Glosario
+
+| Término | Significado |
+| --- | --- |
+| **Entrada** | Una fila del CSV: un periodo de trabajo. |
+| **Propuesta** | Entrada creada por un agente (`estado = propuesta`). No cuenta hasta que la persona la confirma. |
+| **Confirmada** | Entrada que cuenta en el informe y las estadísticas (`estado = confirmada`). |
+| **Cronómetro** | Temporizador cuya hora de inicio se guarda en `.hourlog/timer.json`. |
+| **Bloque de instrucciones** | Texto delimitado por `<!-- hourlog:start -->` y `<!-- hourlog:end -->` que se escribe en `AGENTS.md` o `CLAUDE.md` para enseñar al agente a usar la CLI. |
+
+## 2. Contexto y decisión
+
+### 2.1 Por qué no basta con Clockify o Toggl
+
+Ambas herramientas son cronómetros manuales (con ayudas como el aviso de inactividad). En un flujo de trabajo en el que gran parte del tiempo transcurre en sesiones con agentes, es fácil olvidar el inicio y la parada, y el registro queda con huecos.
+
+Enfoques valorados:
+
+- **A. Registro manual con Clockify:** es lo que recomienda el enunciado de la asignatura y cubre lo que no deja rastro (reuniones, lectura, revisiones), pero tiene la fricción descrita.
+- **B. Reconstruir desde commits, `tasks.md` y sesiones de agente:** no exige esfuerzo diario, pero mide actividad y no dedicación, y no ve reuniones ni lectura.
+- **C. Híbrido.**
+
+**Decisión del equipo:** registro propio en CSV, escrito por las personas (con la extensión) y por los agentes. El enunciado recomienda una herramienta pero no la impone; conviene confirmar con el profesor que un método propio bien justificado es válido.
+
+### 2.2 Riesgos y cómo los cubre el diseño
+
+| Riesgo | Mitigación |
+| --- | --- |
+| El agente no mide bien el tiempo humano (no sabe cuándo te fuiste). | El cronómetro lo inicia la persona y `hourlog stop` toma de él los minutos exactos (RF-12). `add` queda para estimaciones. |
+| Un registro escrito por el agente es menos creíble. | El agente solo propone; la persona confirma (RN-01, RN-02). La columna `con_agente` documenta la atribución. |
+| Un CSV compartido da conflictos de fusión en Git. | Un archivo por persona (RN-06). |
+| Olvidar el cronómetro. | El cronómetro sobrevive a cerrar el editor (RF-04) y se puede iniciar con retraso (RF-02). Además existe la entrada manual con fecha (RF-17). |
+
+## 3. Modelo de datos
+
+### 3.1 El CSV de entradas
+
+Un archivo por persona, por defecto `hourlog/entries/<persona>.csv`. Formato RFC 4180, UTF-8, separado por comas.
+
+| Columna | Oblig. | Descripción y validación |
+| --- | --- | --- |
+| `fecha` | sí | `AAAA-MM-DD`. Debe ser una fecha real del calendario (se rechaza `2026-02-31`). |
+| `minutos` | sí | Entero de 1 a 1440. Es el dato que importa. |
+| `inicio`, `fin` | no | `HH:MM`. Se rellenan solas con el cronómetro. |
+| `titulo` | sí | Resumen corto. No puede estar vacío. |
+| `descripcion` | sí | Qué se hizo. No puede estar vacía. |
+| `referencia` | no | Texto libre: issue, ticket, URL. Sirve para agrupar en el informe sin acoplarse a una metodología. |
+| `categoria` | sí | Debe ser una de las categorías configuradas. Al leer se normaliza (ignora tildes y mayúsculas). |
+| `con_agente` | sí | `si` o `no`. |
+| `estado` | sí | `propuesta` o `confirmada`. |
+
+Descartado en el diseño: columnas `issue` y `tarea` (demasiado específicas) y `persona` (redundante con un archivo por persona).
+
+### 3.2 Otros archivos
+
+| Archivo | Contenido | ¿Versionar? |
+| --- | --- | --- |
+| `.hourlog.json` | Configuración del proyecto: `person`, `file`, `categories`. | Sí |
+| `.hourlog/hourlog.js` | CLI autocontenida para los agentes, copiada por «Configurar para agentes de IA». | Sí |
+| `.hourlog/timer.json` | Estado del cronómetro en marcha: `{"start": <epoch ms>}`. | **No** (estado local; añadir a `.gitignore`) |
+| `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` | Informes generados. | A criterio |
+| `AGENTS.md` / `CLAUDE.md` | Contienen el bloque de instrucciones para agentes. | Sí |
+
+## 4. Requisitos funcionales
+
+La columna **Tests** indica si hay prueba automática (`test/core.test.ts`, que cubre el núcleo y la CLI). La interfaz de VS Code (`src/extension/`) no tiene pruebas automáticas.
+
+### 4.1 Cronómetro
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-01 | La persona puede iniciar el cronómetro (comando `hourlog.start`, panel o clic en la barra de estado). Solo puede haber uno en marcha. | — |
+| RF-02 | Puede iniciarlo con retraso indicando cuántos minutos atrás empezó (0 a 1440). | — |
+| RF-03 | La barra de estado muestra el tiempo transcurrido (`h:mm`) y se refresca cada 15 s. Un clic inicia o para. | — |
+| RF-04 | El cronómetro se guarda en `.hourlog/timer.json`, por lo que sobrevive a cerrar y reabrir el editor y es visible para la CLI. | sí |
+| RF-05 | Al parar, la persona elige entre: rellenar ella la entrada, dejar que la rellene el agente o descartar. La elección solo se ofrece si el proyecto ya tiene `.hourlog/hourlog.js`; si no, va directo al formulario. | — |
+| RF-06 | Si rellena ella, se piden título, descripción, referencia, categoría, si hubo agente y minutos (6 pasos). La fecha y las horas de inicio y fin salen del cronómetro; los minutos se proponen redondeados (mínimo 1). | parcial |
+| RF-07 | Si cancela el formulario, el cronómetro sigue en marcha. | — |
+| RF-08 | «Que lo rellene el agente» copia al portapapeles la instrucción para el agente y deja el cronómetro en marcha hasta que este ejecute `hourlog stop`. | — |
+| RF-09 | «Descartar cronómetro» lo borra sin registrar nada, tras una confirmación modal. Está en el panel (mientras corre), en el selector de «Parar» y en la paleta. | — |
+| RF-10 | Cuando un agente cierra el cronómetro, la barra de estado se actualiza (vigilancia de `timer.json` y refresco periódico). | — |
+
+### 4.2 Registro por agentes (CLI)
+
+La CLI se ejecuta con `node .hourlog/hourlog.js <comando>`. Siempre crea `con_agente = si` y `estado = propuesta`.
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-11 | `add --titulo --descripcion --minutos [--fecha] [--inicio --fin] [--referencia] [--categoria]` registra una propuesta. Si no se da `--minutos` pero sí `--inicio` y `--fin`, se calculan (con salto de medianoche). La fecha por defecto es hoy y la categoría por defecto, la primera de la lista. | parcial |
+| RF-12 | `stop --titulo --descripcion [--referencia] [--categoria]` cierra el cronómetro: toma de él `fecha`, `inicio`, `fin` y `minutos` y registra la propuesta. Los minutos no se pueden indicar. | sí |
+| RF-13 | Si no hay cronómetro en marcha, `stop` falla con un error claro (código de salida 1) y no escribe nada. | sí |
+| RF-14 | Si los datos de `stop` no son válidos, falla con el motivo y el cronómetro sigue en marcha para repetir el comando. El cronómetro solo se borra tras guardar con éxito. | sí |
+| RF-15 | `validate` comprueba el CSV y devuelve el número de entradas válidas o la lista de errores con su número de fila. | parcial |
+| RF-16 | La CLI valida antes de escribir y acepta categorías sin tildes o con otra capitalización, guardándolas con su nombre canónico. | sí |
+
+### 4.3 Entrada manual
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-17 | Sin cronómetro, la persona puede añadir una entrada en 7 pasos. El primero es la **fecha** (por defecto hoy), que debe ser real; así se pueden registrar días anteriores. | parcial |
+| RF-18 | Las entradas hechas desde la interfaz se guardan como `confirmada`. Los minutos por defecto son 30 y el rango válido, 1 a 1440. | — |
+
+### 4.4 Revisión de propuestas
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-19 | La persona puede confirmar o rechazar propuestas, varias a la vez (comandos `hourlog.confirm` y `hourlog.reject`) o una a una con los iconos en línea del panel. | parcial |
+| RF-20 | Confirmar cambia el estado a `confirmada`; rechazar elimina la fila. | sí |
+| RF-21 | La operación se niega a reescribir un archivo que tenga filas inválidas y muestra los errores. | sí |
+
+### 4.5 Categorías
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-22 | Categorías por defecto: código, documentación, reunión, revisión, presentación, otra. | sí |
+| RF-23 | **Añadir:** comando propio o la opción «Nueva categoría…» del selector de categoría (se usa en la entrada que se está rellenando). No se admiten nombres vacíos, de más de 40 caracteres ni repetidos (ignorando tildes y mayúsculas). | parcial |
+| RF-24 | **Renombrar:** cambia el nombre en la lista y actualiza las filas que la usan, confirmadas y propuestas, en todos los CSV de la carpeta. Si algún archivo no se puede actualizar, avisa y lo lista. | parcial |
+| RF-25 | **Eliminar:** si la usan entradas, obliga a elegir otra categoría a la que moverlas; pide confirmación; si no logra moverlas, no elimina. Siempre debe quedar al menos una categoría. | parcial |
+| RF-26 | «Gestionar categorías» (panel y paleta) agrupa las tres acciones. | — |
+| RF-27 | Los cambios se guardan en `.hourlog.json` (lo lee la CLI), en el ajuste `hourlog.categories` si está en uso y en el bloque de instrucciones de `AGENTS.md` y `CLAUDE.md` si ya lo tienen. | parcial |
+
+### 4.6 Panel lateral
+
+Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-28 | **Horas:** iniciar o parar el cronómetro, descartarlo (si corre), añadir entrada manual, gestionar categorías, aviso si el CSV tiene filas con errores (abre el archivo) y la lista de propuestas pendientes con iconos de confirmar y rechazar. | — |
+| RF-29 | **Últimas entradas:** las 15 confirmadas más recientes, ordenadas por fecha (a igual fecha, la última escrita primero). Muestra duración y fecha, con icono distinto si hubo agente; el tooltip añade descripción, categoría, referencia y horas. | — |
+| RF-30 | **Estadísticas** (solo confirmadas): hoy, esta semana (lunes a domingo), este mes, total y tiempo con agente con su porcentaje; desplegables por categoría y por referencia (las 5 primeras) con su porcentaje; aviso del número de propuestas sin confirmar. | sí (cálculo) |
+| RF-31 | El panel se actualiza al cambiar cualquier CSV (también cuando escribe un agente) o los ajustes. | — |
+
+### 4.7 Informe
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-32 | «Generar informe» suma todos los CSV de la carpeta de entradas y produce un Markdown con total confirmado, tiempo con agente, y tablas por persona, categoría, referencia y con/sin agente. Solo cuentan las confirmadas. | sí |
+| RF-33 | Si hay propuestas, el informe lo indica. Si hay filas con errores, se listan en una sección «Filas ignoradas por errores». | parcial |
+| RF-34 | Se guarda directamente en `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` y se abre en el editor. El nombre incluye la hora, así que nunca se sobrescribe un informe anterior. | — |
+
+### 4.8 Configuración e integración con agentes
+
+| ID | Requisito | Tests |
+| --- | --- | --- |
+| RF-35 | Prioridad de configuración: ajustes de VS Code o flags de la CLI, luego `.hourlog.json` (se busca hacia arriba desde la carpeta de trabajo), luego valores por defecto. | sí |
+| RF-36 | Persona por defecto: `git config user.name` y, si no existe, el usuario del sistema. Archivo por defecto: `hourlog/entries/<persona>.csv`. | parcial |
+| RF-37 | «Configurar para agentes de IA» pregunta dónde escribir las instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Cancelar no modifica nada. | — |
+| RF-38 | Además copia la CLI a `.hourlog/hourlog.js` y crea `.hourlog.json`. | — |
+| RF-39 | Si el archivo de instrucciones existe, solo se añade o actualiza el bloque de Hourlog y no se toca el resto; es idempotente. Si hay una marca de inicio o fin sin pareja, no modifica el archivo y avisa. | — |
+| RF-40 | El bloque indica al agente: cerrar con `stop` cuando la persona inició el cronómetro; usar `add` solo si no hay cronómetro o la persona lo pide; no inventar duraciones; no editar los CSV a mano; no confirmar sus propias entradas; usar solo las categorías listadas. | — |
+| RF-41 | Sin carpeta abierta, la extensión avisa de que necesita una. Con varias carpetas, usa la primera. | — |
+
+## 5. Reglas de negocio
+
+| ID | Regla |
+| --- | --- |
+| RN-01 | Solo las entradas `confirmada` cuentan en el informe y en las estadísticas. |
+| RN-02 | Un agente nunca puede crear entradas `confirmada` ni `con_agente = no`: la CLI lo fuerza. |
+| RN-03 | Los minutos son un entero entre 1 y 1440. |
+| RN-04 | La fecha debe existir en el calendario. |
+| RN-05 | La categoría debe estar en la lista configurada. |
+| RN-06 | Hay un CSV por persona; cada una escribe en el suyo. |
+| RN-07 | Hay como máximo un cronómetro en marcha por proyecto. |
+| RN-08 | Una entrada de cronómetro toma la fecha de **inicio**, aunque termine otro día. |
+| RN-09 | Las operaciones que reescriben el CSV (confirmar, rechazar, renombrar o eliminar categoría) se niegan si el archivo tiene filas inválidas. |
+| RN-10 | Una categoría con entradas no se puede eliminar sin reasignarlas. |
+
+## 6. Requisitos no funcionales
+
+| ID | Categoría | Requisito |
+| --- | --- | --- |
+| RNF-01 | Privacidad | Funciona sin cuentas ni red. Los datos no salen del proyecto. |
+| RNF-02 | Interoperabilidad | CSV RFC 4180 en UTF-8. Al leer tolera BOM y saltos CRLF. Se abre en Google Sheets, LibreOffice y GitHub; Excel en español espera `;`, por lo que hay que importarlo con *Datos → Desde texto/CSV*. |
+| RNF-03 | Integridad | Añadir escribe solo al final. Reescribir usa un archivo temporal y renombra. Nunca modifica un archivo que no tenga la cabecera de Hourlog. Valida antes de escribir. |
+| RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, renombrar, eliminar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. |
+| RNF-05 | Compatibilidad | VS Code 1.90 o superior. La CLI es un único archivo que se ejecuta con `node` (compilado para Node 18). Desarrollo y tests requieren Node 22.18 o superior. |
+| RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro) no depende de VS Code y lo comparten la extensión y la CLI. |
+| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 22 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
+| RNF-08 | Usabilidad | Interfaz en español. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
+| RNF-09 | Fiabilidad de errores | Los errores explican el motivo y qué hacer (por ejemplo, la categoría no válida lista las válidas). La CLI sale con código 1 en error. |
+| RNF-10 | Rendimiento | Cada refresco del panel lee los CSV completos. Previsto para archivos de cientos o pocos miles de filas; **no se ha medido**. |
+| RNF-11 | Seguridad | Un agente no puede confirmar sus propias entradas por la CLI (RN-02). Un agente que edite el CSV a mano sí podría; el bloque de instrucciones se lo prohíbe pero no hay mecanismo técnico. |
+
+## 7. Arquitectura
+
+```
+src/
+  core/        Lógica sin dependencia de VS Code
+    csv.ts       Lectura y escritura RFC 4180
+    entries.ts   Modelo, validación, añadir, reescribir, reasignar categoría
+    report.ts    Informe en Markdown y formato de tiempos
+    stats.ts     Estadísticas (hoy, semana, mes, totales)
+    config.ts    Carga y guardado de la configuración
+    timer.ts     Cronómetro en .hourlog/timer.json
+  cli/cli.ts   Comandos add, stop y validate (se empaqueta como dist/hourlog.js)
+  extension/
+    extension.ts  Comandos, barra de estado, categorías, configuración para agentes
+    panel.ts      Las tres secciones del panel lateral
+test/core.test.ts
+```
+
+La extensión y la CLI se compilan con esbuild en dos archivos: `dist/extension.js` y `dist/hourlog.js`.
+
+## 8. Cambios respecto al diseño inicial
+
+Funcionalidad nueva y correcciones, por commit.
+
+| Commit | Tipo | Cambio |
+| --- | --- | --- |
+| `523c4d7` | Corrección | Los informes se sobrescribían si se generaban dos veces el mismo día. Ahora el nombre incluye la hora. |
+| `e772ee9` | Nueva | `hourlog stop`: el agente cierra el cronómetro y los minutos salen del cronómetro, no de una estimación. |
+| `e772ee9` | Cambio | El cronómetro pasa del estado interno de VS Code a `.hourlog/timer.json`. Un cronómetro iniciado con la versión anterior no se migra. |
+| `e772ee9` | Nueva | Al parar a mano, opción «Que lo rellene el agente». |
+| `5f13daf` | Nueva | Panel en tres secciones: acciones y propuestas, últimas entradas, estadísticas. |
+| `5f13daf` | Nueva | Añadir categorías (comando y opción en el selector). |
+| `5f13daf` | Nueva | La entrada manual pregunta la fecha. |
+| `5f13daf` | Corrección | La validación de fechas usaba `Date.parse`, que dejaba pasar días inexistentes. Ahora se comprueba contra el calendario. |
+| `3712ab7` | Nueva | «Configurar para agentes de IA» pregunta entre `AGENTS.md` y `CLAUDE.md`. Claude Code no lee `AGENTS.md`. |
+| `3712ab7` | Nueva | Descartar cronómetro desde el panel y desde el selector de «Parar» (antes solo en la paleta). |
+| `3712ab7` | Corrección | Una marca de bloque sin pareja duplicaba el bloque; ahora se avisa y no se modifica el archivo. |
+| `ab6506f` | Nueva | Renombrar y eliminar categorías, con actualización de las entradas existentes. |
+
+## 9. Limitaciones conocidas y pendiente
+
+**Para publicar**
+
+- El `publisher` de `package.json` es `CAMBIAR-PUBLISHER`; hay que fijar el definitivo, porque es parte del identificador de la extensión y es difícil de cambiar.
+- Falta decidir la licencia.
+- El `.vsix` incluye la carpeta `.github/modernize/` (scripts ajenos a la extensión); falta excluirla en `.vscodeignore`.
+- Pasos para publicar en el Marketplace (de memoria; verificar en la documentación oficial «Publishing Extensions»): cuenta de Microsoft y organización de Azure DevOps para crear el token; un publisher; un Personal Access Token con permiso de gestión del Marketplace; `vsce package` y `vsce publish`; README, icono y licencia. Alternativas: instalar el `.vsix` a mano o publicar en Open VSX. Recomendación: usar el `.vsix` local y publicar cuando esté estable.
+
+**Limitaciones**
+
+- Solo se usa la primera carpeta del espacio de trabajo.
+- Un cronómetro que supera 24 h no se puede registrar tal cual: los minutos de la entrada no pueden pasar de 1440.
+- No hay forma de editar o borrar una entrada ya confirmada desde la interfaz; hay que tocar el CSV a mano.
+- Entornos remotos (Dev Containers, WSL, VS Code remoto): sin verificar.
+- Renombrar o eliminar categorías solo actualiza los CSV de la carpeta de entradas. Los de otra ubicación no se tocan.
+- Las secciones del panel son árboles nativos de VS Code, no pestañas; unas pestañas reales exigirían un webview.
+
+**Ideas no implementadas**
+
+- Servidor MCP para que los agentes registren sin usar la CLI.
+- Informe por rango de fechas, persona o categoría.
+- Edición y borrado de entradas desde la interfaz.
+- Bloqueo o detección de cambios para las reescrituras (RNF-04).
+- Pruebas automáticas de la interfaz.
+
+---
+
+## Anexo A: Contexto de la asignatura
+
+Este anexo conserva el análisis original, de fecha 2026-12-18, del proyecto de la asignatura que originó la herramienta (SBOM Radar · Proyectos e ingesta, entrega 13/01/2027). Fuente de los requisitos: `docs/proyecto/Proyecto-2027.pdf`, contrastada con el repositorio de ese proyecto, `openspec/config.yaml`, el análisis funcional y los issues del tablero. No se revisó la configuración de GitHub (protección de ramas, GitHub Flow) ni el wiki.
+
+### A.1 Requisitos de la asignatura que no se estaban cumpliendo
+
+El enunciado pide, en el documento por pareja del repositorio o del wiki, un «análisis de los esfuerzos (en horas) dedicadas por cada uno», con Clockify o Toggl como herramienta recomendada. En el repositorio no había nada de esto.
+
+Las dos primeras filas son requisitos del nivel hasta 5 puntos, que ya incluyen el nivel 10 al que se opta.
+
+| Requisito | Estado |
+| --- | --- |
+| Documento por pareja: nivel, descripción de la app, descomposición, customer agreement, descripción de la API, justificación de cada requisito con evidencias de código, horas y uso de la IA | No existe |
+| Customer agreement y pricing con al menos 3 planes en Sphere, y ficha técnica de las APIs externas (al menos un servicio de correo con plan múltiple, tipo SendGrid) | No hay nada en el repo. Puede ser trabajo compartido con el resto del equipo; confirmarlo |
+| Vídeo de demostración y presentación de 30 minutos | No hay nada. Son del equipo entero |
+| Frontend que permita todas las operaciones de la API | Ni código ni issue en el tablero |
+| Desplegado en la nube y accesible | Solo existe el issue B10 (Docker). No hay un issue de despliegue real |
+| Imagen Docker | Pendiente (B10) |
+| CI que genere la imagen Docker | `ci.yml` hace lint, formato, tipos, tests y build, pero no construye la imagen |
+| Pruebas in-process y out-of-process | Hay tests in-process (unos 120 casos según un recuento rápido con grep). Ninguno contra el servicio desplegado o en contenedor |
+| Persistencia en MongoDB con validación previa | MongoDB está conectado pero aún no hay recursos de dominio (`src/domain/` vacío). La validación con zod ya está en uso |
+| Mínimo de 30 pruebas de componente (nivel 9) | Cumplido sobre el papel; comprobar que cuenten como de componente |
+| Características avanzadas: 6 del microservicio y 4 de la aplicación (nivel 10) | Listar cuáles se cuentan. Ya hay JWT, métricas y OpenAPI; en camino, circuit breaker (B6) y serverless (RF-17) |
+
+Calendario recomendado por el enunciado: el 16 de diciembre la API al 100 % y el frontend al 50-75 %. A 18 de diciembre solo estaban cerrados B1, B3, B5 y B12.
+
+Sobre Toggl Track (de memoria, verificar límites y precios actuales): cronómetro o entrada manual, proyectos, etiquetas, workspace de equipo e informes exportables. Plan gratuito más limitado que el de Clockify; interfaz más sencilla.
+
+### A.2 Pendiente del proyecto de la asignatura
+
+- Empezar ya un CSV a mano con las columnas del apartado 3.1 para ese proyecto, mientras la herramienta no se use.
+- Decidir quién se encarga del customer agreement, el pricing, la ficha técnica de APIs externas, el vídeo y la presentación (trabajo de equipo).
+- Abrir issues para el frontend, el despliegue en la nube, la construcción de la imagen en CI y las pruebas out-of-process.
+- Elaborar el documento por pareja del repositorio.
+- Confirmar con el profesor la validez de un método propio de registro de horas.
