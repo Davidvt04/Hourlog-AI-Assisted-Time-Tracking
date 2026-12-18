@@ -308,8 +308,10 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!files.length) return vscode.window.showInformationMessage('Hourlog: no hay CSV de horas todavía.');
     let content = buildReport(byPerson);
     if (problems.length) content += `\n## Filas ignoradas por errores\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`;
-    // Un informe por día: si lo generas varias veces el mismo día, se sobrescribe.
-    const reportFile = path.join(config.reportsDir, `informe-${dateOf(new Date())}.md`);
+    // Nombre único con la hora: nunca se sobrescribe un informe anterior.
+    const now = new Date();
+    const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const reportFile = path.join(config.reportsDir, `informe-${dateOf(now)}-${stamp}.md`);
     fs.mkdirSync(config.reportsDir, { recursive: true });
     fs.writeFileSync(reportFile, content, 'utf8');
     await vscode.window.showTextDocument(vscode.Uri.file(reportFile));

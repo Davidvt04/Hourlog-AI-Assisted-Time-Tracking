@@ -17,7 +17,7 @@ Comandos (paleta `Ctrl+Shift+P`, escribe «Hourlog»):
 | Iniciar cronómetro con retraso | «Empecé hace X minutos» |
 | Añadir entrada manual | Sin cronómetro |
 | Confirmar / Rechazar propuestas de agentes | Revisa lo que han registrado los agentes |
-| Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD.md` |
+| Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` (nombre único, no sobrescribe informes anteriores) |
 | Configurar para agentes de IA | Crea `.hourlog.json`, `.hourlog/hourlog.js` y un bloque en `AGENTS.md` |
 
 ## El CSV
