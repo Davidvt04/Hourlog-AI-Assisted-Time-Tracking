@@ -58,6 +58,9 @@ node .hourlog/hourlog.js cancel --confirm
 node .hourlog/hourlog.js stop --title "..." --description "..." --category code --reference B6
 node .hourlog/hourlog.js add --title "..." --description "..." --minutes 45 --category code
 node .hourlog/hourlog.js validate
+node .hourlog/hourlog.js list --status confirmed --from 2026-12-01
+node .hourlog/hourlog.js stats --team
+node .hourlog/hourlog.js report --print
 node .hourlog/hourlog.js category list
 node .hourlog/hourlog.js category add "design"
 node .hourlog/hourlog.js category remove "design" --move-to other --confirm
@@ -69,6 +72,8 @@ node .hourlog/hourlog.js reject --row 3 --confirm
 **Recommended flow**: you start the timer in VS Code; when you finish you ask the agent to "close the session" and it runs `stop`. The minutes, date, and start and end times come from the timer, and the agent only provides the title, description and category. If no timer is running, `stop` fails with a clear error and writes nothing; if the data is not valid, the timer keeps running so you can repeat the command. You can also press "Stop" in VS Code and choose "Let the agent fill it in": it copies the instruction to the clipboard.
 
 `status` reports whether a timer is running and since when, without changing anything. `start` starts it (`--ago N` starts it N minutes ago) and **fails if one is already running**, so it is never restarted by accident; the agent should only use it if you ask. `cancel --confirm` discards the running timer **without recording anything**, so that time is lost. It is meant for the case where you ask the agent to throw a timer away. Without `--confirm` it refuses, changes nothing and says how much time would be lost; the instruction block tells agents never to use it on their own initiative. `add` records an estimate without a timer.
+
+**Reading the hours.** Three read-only commands let an agent see the hours without opening the CSVs. `list` shows entries with the row numbers that `approve` and `reject` use (filters: `--from`, `--to`, `--status proposed|confirmed`). `stats` gives today, week, month, total, share with an agent, and the breakdown by category and reference. Both show only your own hours by default; `--team` covers everyone (and `stats --team` adds the breakdown by person); `--json` makes the output machine-readable. `report` writes the same Markdown report as VS Code, for everyone, to a new file in `hourlog/reports/`, and prints its path (`--print` also prints the content). The numbers are computed by the same code as the panel, so they always agree. With `--team` an agent can see everyone's titles and hours, which are in the shared CSVs anyway.
 
 **Categories.** Agents can manage them like you can, except rename. `category list` shows them, `category add` adds one (it should only do so if you ask, or if none fits), and `category remove` deletes one. Removing also rewrites **every person's CSV** (the entries that use it move to `--move-to`, which is required if any does) and cannot be undone, so it refuses without `--confirm` and says what would change. All three keep `.hourlog.json` and the `AGENTS.md` / `CLAUDE.md` blocks up to date. If you use the `hourlog.categories` setting, it takes priority in the extension and the CLI does not read it.
 

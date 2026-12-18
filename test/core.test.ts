@@ -20,6 +20,7 @@ import {
 import { ensureGitignore } from '../src/core/gitignore.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
 import { buildStats, buildTeamStats } from '../src/core/stats.ts';
+import { readTeam, writeReport } from '../src/core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
 
 const cats = DEFAULT_CATEGORIES;
@@ -532,6 +533,8 @@ test('cli: help and unknown commands', () => {
   assert.match(help.stdout, /hourlog cancel --confirm/);
   assert.match(help.stdout, /hourlog category remove/);
   assert.match(help.stdout, /hourlog approve/);
+  assert.match(help.stdout, /hourlog stats \[--team\]/);
+  assert.match(help.stdout, /hourlog report/);
   const unknown = cli(root, 'bogus');
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /unknown command "bogus"/);
@@ -746,9 +749,125 @@ test('cli approve: bad or missing rows are explained and change nothing', () => 
 test('cli: the instruction block explains categories and proposals and forbids acting on its own', async () => {
   const { agentSnippet } = await import('../src/core/agents.ts');
   const text = agentSnippet({ categories: ['a', 'b'] });
-  for (const needle of ['category list', 'category add', 'category remove', 'proposals', 'approve --row N --confirm', 'reject --row N --confirm', 'Valid categories: a, b.']) {
+  for (const needle of ['list [--from', 'stats [--team] [--json]', 'report [--print]', 'category list', 'category add', 'category remove', 'proposals', 'approve --row N --confirm', 'reject --row N --confirm', 'Valid categories: a, b.']) {
     assert.ok(text.includes(needle), needle);
   }
   assert.match(text, /Never approve or reject a proposal on your own initiative/);
   assert.match(text, /Never run it with `--confirm` on your own initiative/);
+});
+
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+/** A project with two people: ana (confirmed + proposed) and luis (confirmed). */
+function teamProject() {
+  const root = tmpDir();
+  appendEntry(csvOf(root, 'ana'), entry({ date: '2026-01-10', minutes: 60, title: 'Old', reference: 'B1' }), cats);
+  appendEntry(csvOf(root, 'ana'), entry({ date: todayStr(), minutes: 30, title: 'New', with_agent: 'yes' }), cats);
+  appendEntry(csvOf(root, 'ana'), entry({ date: todayStr(), minutes: 99, title: 'Maybe', status: 'proposed', with_agent: 'yes' }), cats);
+  appendEntry(csvOf(root, 'luis'), entry({ date: todayStr(), minutes: 45, title: 'Luis work', category: 'meeting' }), cats);
+  return root;
+}
+
+test('cli list: shows my entries with the row numbers that approve uses, and never the team\'s', () => {
+  const root = teamProject();
+  const r = cli(root, 'list', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /row 1: 2026-01-10, 1 h 00 min, code, "Old" \[B1\], confirmed/);
+  assert.match(r.stdout, /row 3: .*"Maybe".*\(agent\), proposed/);
+  assert.doesNotMatch(r.stdout, /Luis work/);
+  assert.match(r.stdout, /3 entries; confirmed time: 1 h 30 min\./);
+});
+
+test('cli list: filters by date and status, and validates them', () => {
+  const root = teamProject();
+  const proposed = cli(root, 'list', '--status', 'proposed', '--person', 'ana');
+  assert.match(proposed.stdout, /"Maybe"/);
+  assert.doesNotMatch(proposed.stdout, /"Old"/);
+  const old = cli(root, 'list', '--to', '2026-02-01', '--person', 'ana');
+  assert.match(old.stdout, /1 entry;/);
+  assert.match(old.stdout, /"Old"/);
+  assert.match(cli(root, 'list', '--from', '2030-01-01', '--person', 'ana').stdout, /No entries\./);
+  assert.match(cli(root, 'list', '--from', '2026-02-31').stderr, /--from must be a real date/);
+  assert.match(cli(root, 'list', '--from', '2026-03-01', '--to', '2026-01-01').stderr, /--from is after --to/);
+  assert.match(cli(root, 'list', '--status', 'x').stderr, /--status must be/);
+});
+
+test('cli list --team: every person, with their name and their own row numbers; --json is parseable', () => {
+  const root = teamProject();
+  const r = cli(root, 'list', '--team', '--status', 'confirmed');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ana row 1:/m);
+  assert.match(r.stdout, /^luis row 1: .*"Luis work"/m);
+  assert.doesNotMatch(r.stdout, /Maybe/);
+  const j = JSON.parse(cli(root, 'list', '--team', '--json').stdout);
+  assert.equal(j.length, 4);
+  assert.deepEqual(j.filter((x: { person: string }) => x.person === 'luis').map((x: { title: string }) => x.title), ['Luis work']);
+  assert.equal(j[0].with_agent, 'no');
+  assert.equal(cli(tmpDir(), 'list', '--person', 'ana').stdout.trim(), 'No entries.');
+});
+
+test('cli list: rows with errors are ignored with a warning, not a failure', () => {
+  const root = teamProject();
+  fs.appendFileSync(csvOf(root, 'ana'), 'garbage\n');
+  const r = cli(root, 'list', '--person', 'ana');
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /1 row\(s\) with errors were ignored/);
+  assert.match(r.stdout, /3 entries/);
+});
+
+test('cli stats: the same numbers as buildStats, only confirmed, individual then team', () => {
+  const root = teamProject();
+  const mine = JSON.parse(cli(root, 'stats', '--json', '--person', 'ana').stdout);
+  const expected = buildStats(readEntries(csvOf(root, 'ana'), cats).entries);
+  assert.equal(mine.scope, 'me');
+  assert.equal(mine.total, 90);
+  assert.equal(mine.today, 30);
+  assert.equal(mine.pending, 1);
+  const { scope, ...numbers } = mine;
+  assert.equal(scope, 'me');
+  assert.deepEqual(numbers, JSON.parse(JSON.stringify(expected)));
+  assert.equal('byPerson' in mine, false);
+
+  const team = JSON.parse(cli(root, 'stats', '--team', '--json', '--person', 'ana').stdout);
+  assert.equal(team.scope, 'team');
+  assert.equal(team.total, 135);
+  assert.equal(team.today, 75);
+  assert.deepEqual(team.byPerson, [['ana', 90], ['luis', 45]]);
+
+  const text = cli(root, 'stats', '--team', '--person', 'ana').stdout;
+  assert.match(text, /Total: 2 h 15 min/);
+  assert.match(text, /With AI agent: 30 min \(22%\)/);
+  assert.match(text, /By person:\n  ana: 1 h 30 min\n  luis: 45 min/);
+  assert.match(text, /By reference:/);
+  assert.doesNotMatch(cli(root, 'stats', '--person', 'ana').stdout, /By person/);
+  assert.match(cli(tmpDir(), 'stats', '--person', 'x').stdout, /Total: 0 min/);
+});
+
+test('cli report: writes a new file each time with everyone\'s hours, and --print shows it', () => {
+  const root = teamProject();
+  const r = cli(root, 'report', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  const file = /Report saved to (.+)/.exec(r.stdout)?.[1].trim() ?? '';
+  assert.match(path.basename(file), /^report-\d{4}-\d\d-\d\d-\d{6}\.md$/);
+  const md = fs.readFileSync(file, 'utf8');
+  assert.match(md, /Total confirmed: \*\*2 h 15 min/);
+  assert.match(md, /\| luis \|/);
+  assert.doesNotMatch(r.stdout, /# Hours log/);
+  assert.match(cli(root, 'report', '--print', '--person', 'ana').stdout, /# Hours log/);
+  assert.match(cli(tmpDir(), 'report').stderr, /no hours CSVs yet/);
+});
+
+test('team: writeReport never overwrites, and lists ignored rows; readTeam names people by their CSV', () => {
+  const root = teamProject();
+  fs.appendFileSync(csvOf(root, 'luis'), 'garbage\n');
+  const config = loadConfig(root, { person: 'ana' });
+  assert.deepEqual(Object.keys(readTeam(config).byPerson), ['ana', 'luis']);
+  const a = writeReport(config, new Date(2026, 11, 18, 9, 5, 7));
+  const b = writeReport(config, new Date(2026, 11, 18, 9, 5, 8));
+  assert.ok(a && b && a.file !== b.file);
+  assert.match(path.basename(a.file), /^report-2026-12-18-090507\.md$/);
+  assert.match(a.content, /## Rows ignored because of errors\n\n- luis\.csv: row 3: /);
+  assert.equal(writeReport(loadConfig(tmpDir(), { person: 'x' })), undefined);
 });

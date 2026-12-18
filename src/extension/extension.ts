@@ -13,7 +13,7 @@ import {
   updateEntryAt,
   type Entry,
 } from '../core/entries.ts';
-import { buildReport } from '../core/report.ts';
+import { writeReport } from '../core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 import { HourlogPanel, type Node, type StatsScope } from './panel.ts';
 
@@ -584,24 +584,9 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.report', async () => {
     const config = getConfig();
     if (!config) return;
-    const dir = path.dirname(config.file);
-    const byPerson: Record<string, Entry[]> = {};
-    const problems: string[] = [];
-    const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.csv')) : [];
-    for (const f of files) {
-      const { entries, errors } = readEntries(path.join(dir, f), config.categories);
-      byPerson[path.basename(f, '.csv')] = entries;
-      problems.push(...errors.map((e) => `${f}: ${e}`));
-    }
-    if (!files.length) return vscode.window.showInformationMessage('Hourlog: there are no hours CSVs yet.');
-    let content = buildReport(byPerson);
-    if (problems.length) content += `\n## Rows ignored because of errors\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`;
-    // Unique name with the time: a previous report is never overwritten.
-    const now = new Date();
-    const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const reportFile = path.join(config.reportsDir, `report-${dateOf(now)}-${stamp}.md`);
-    fs.mkdirSync(config.reportsDir, { recursive: true });
-    fs.writeFileSync(reportFile, content, 'utf8');
+    const report = writeReport(config);
+    if (!report) return vscode.window.showInformationMessage('Hourlog: there are no hours CSVs yet.');
+    const reportFile = report.file;
     await vscode.window.showTextDocument(vscode.Uri.file(reportFile));
     vscode.window.showInformationMessage(`Hourlog: report saved to ${path.relative(config.root, reportFile)}`);
   });

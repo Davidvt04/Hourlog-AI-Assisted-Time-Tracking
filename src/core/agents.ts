@@ -36,6 +36,17 @@ node .hourlog/hourlog.js start [--ago N]
 - Never discard a timer on your own initiative. \`node .hourlog/hourlog.js cancel --confirm\` throws the running timer away without recording anything, and that time is lost: use it only if the person expressly asks you to. Without \`--confirm\` it refuses and tells you how much time would be lost.
 - Valid categories: ${config.categories.join(', ')}.
 
+To read the hours (they only read, they change nothing):
+
+\`\`\`
+node .hourlog/hourlog.js list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status proposed|confirmed] [--team] [--json]
+node .hourlog/hourlog.js stats [--team] [--json]
+node .hourlog/hourlog.js report [--print]
+\`\`\`
+
+- Use these instead of reading or adding up the CSVs yourself: they apply the same rules as VS Code (only confirmed entries count, the week goes from Monday to Sunday).
+- By default they show the person's own hours; \`--team\` adds up everyone. \`report\` always covers everyone and saves a new file in \`hourlog/reports/\`; run it only if the person asks for a report.
+
 Categories are shared by the whole team. You can manage them like the person can:
 
 \`\`\`

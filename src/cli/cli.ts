@@ -1,8 +1,19 @@
+import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { categoryNameError, countCategory, moveEntries, saveCategoryList } from '../core/categories.ts';
 import { loadConfig } from '../core/config.ts';
-import { appendEntry, normalizeCategory, readEntries, updateEntries, updateEntryAt, type Entry } from '../core/entries.ts';
+import {
+  appendEntry,
+  isValidDate,
+  normalizeCategory,
+  readEntries,
+  updateEntries,
+  updateEntryAt,
+  type Entry,
+} from '../core/entries.ts';
 import { formatShort } from '../core/report.ts';
+import { buildStats, buildTeamStats, type TeamStats } from '../core/stats.ts';
+import { readTeam, writeReport } from '../core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 
 const HELP = `Hourlog - time tracking
@@ -14,6 +25,9 @@ Usage:
   hourlog add --title "..." --description "..." --minutes N [options]
   hourlog stop --title "..." --description "..." [options]
   hourlog validate
+  hourlog list [--from DATE] [--to DATE] [--status S] [--team] [--json]
+  hourlog stats [--team] [--json]
+  hourlog report [--print]
   hourlog category list
   hourlog category add "name"
   hourlog category remove "name" [--move-to "other"] --confirm
@@ -29,6 +43,17 @@ status shows whether a timer is running and since when. It changes nothing.
 cancel --confirm discards the running timer WITHOUT recording anything; the time is lost.
   Use it only if the person has expressly asked you to. Without --confirm it refuses, changes
   nothing, and tells you how much time would be lost.
+
+list shows entries with their row number (the one approve and reject use). By default, yours; with
+  --team, those of every person. --from/--to (YYYY-MM-DD) filter by date, --status is proposed,
+  confirmed or all (default). --json prints them as JSON. It changes nothing.
+
+stats shows today, this week (Monday to Sunday), this month, the total, the share with an AI agent
+  and the breakdown by category and reference. Only confirmed entries count. With --team it adds up
+  every person and shows the breakdown by person. --json prints it as JSON. It changes nothing.
+
+report writes the Markdown report of every person to hourlog/reports/report-DATE-TIME.md (a new
+  file each time) and prints its path; --print also prints the content. Same report as VS Code.
 
 category list shows the valid categories. category add adds one (use it only if the person asks, or
   if none fits). category remove deletes one and ALSO changes the CSV of every person: the entries
@@ -91,6 +116,12 @@ function parseCommandLine() {
         category: { type: 'string' },
         'move-to': { type: 'string' },
         row: { type: 'string' },
+        from: { type: 'string' },
+        to: { type: 'string' },
+        status: { type: 'string' },
+        team: { type: 'boolean' },
+        json: { type: 'boolean' },
+        print: { type: 'boolean' },
         all: { type: 'boolean' },
         file: { type: 'string' },
         person: { type: 'string' },
@@ -167,6 +198,78 @@ function categoryCommand(config: Cfg, action: string | undefined, rawName: strin
   for (const w of warnings) console.error(`Warning: ${w}`);
 }
 
+/** Tells the person that some rows were left out; the valid ones are still shown. */
+const warnProblems = (problems: string[]) => {
+  if (problems.length) console.error(`Warning: ${problems.length} row(s) with errors were ignored:\n${problems.map((p) => `  ${p}`).join('\n')}`);
+};
+
+/** The entries to work on: yours, or those of every person with --team. */
+function loadScope(config: Cfg, team: boolean | undefined) {
+  if (team) return readTeam(config);
+  const { entries, errors } = readEntries(config.file, config.categories);
+  const name = path.basename(config.file, '.csv');
+  return { byPerson: { [name]: entries } as Record<string, Entry[]>, problems: errors.map((e) => `${path.basename(config.file)}: ${e}`) };
+}
+
+function listCommand(config: Cfg, values: Values) {
+  const { from, to } = values;
+  for (const [flag, v] of [['--from', from], ['--to', to]] as const) {
+    if (v !== undefined && !isValidDate(v)) fail(`${flag} must be a real date as YYYY-MM-DD.`);
+  }
+  if (from && to && from > to) fail('--from is after --to.');
+  const status = values.status ?? 'all';
+  if (!['all', 'proposed', 'confirmed'].includes(status)) fail('--status must be proposed, confirmed or all.');
+
+  const { byPerson, problems } = loadScope(config, values.team);
+  const rows = Object.entries(byPerson).flatMap(([person, entries]) =>
+    entries.map((entry, i) => ({ person, row: i + 1, ...entry })),
+  ).filter(
+    (r) => (!from || r.date >= from) && (!to || r.date <= to) && (status === 'all' || r.status === status),
+  );
+  warnProblems(problems);
+  if (values.json) return console.log(JSON.stringify(rows, null, 2));
+  if (!rows.length) return console.log('No entries.');
+  for (const r of rows) {
+    const who = values.team ? `${r.person} ` : '';
+    const ref = r.reference ? ` [${r.reference}]` : '';
+    const agent = r.with_agent === 'yes' ? ' (agent)' : '';
+    console.log(`${who}row ${r.row}: ${r.date}, ${formatShort(r.minutes)}, ${r.category}, "${r.title}"${ref}${agent}, ${r.status}`);
+  }
+  const total = rows.filter((r) => r.status === 'confirmed').reduce((n, r) => n + r.minutes, 0);
+  console.log(`${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}; confirmed time: ${formatShort(total)}.`);
+}
+
+function statsCommand(config: Cfg, values: Values) {
+  const { byPerson, problems } = loadScope(config, values.team);
+  const st = values.team ? buildTeamStats(byPerson) : buildStats(Object.values(byPerson).flat());
+  warnProblems(problems);
+  if (values.json) return console.log(JSON.stringify({ scope: values.team ? 'team' : 'me', ...st }, null, 2));
+  const pct = st.total ? Math.round((st.withAgent / st.total) * 100) : 0;
+  console.log(values.team ? 'Statistics of the team (confirmed entries only):' : `Statistics of ${config.person} (confirmed entries only):`);
+  console.log(`  Today: ${formatShort(st.today)}`);
+  console.log(`  This week: ${formatShort(st.week)}`);
+  console.log(`  This month: ${formatShort(st.month)}`);
+  console.log(`  Total: ${formatShort(st.total)}`);
+  console.log(`  With AI agent: ${formatShort(st.withAgent)} (${pct}%)`);
+  console.log(`  Unconfirmed proposals: ${st.pending}`);
+  const section = (title: string, rows: [string, number][]) => {
+    if (!rows.length) return;
+    console.log(`${title}:`);
+    for (const [k, v] of rows) console.log(`  ${k}: ${formatShort(v)}`);
+  };
+  if (values.team) section('By person', (st as TeamStats).byPerson);
+  section('By category', st.byCategory);
+  section('By reference', st.byReference);
+}
+
+function reportCommand(config: Cfg, values: Values) {
+  const report = writeReport(config);
+  if (!report) fail('there are no hours CSVs yet, so there is nothing to report.');
+  warnProblems(report.problems);
+  console.log(`Report saved to ${report.file}`);
+  if (values.print) console.log(`\n${report.content}`);
+}
+
 const describe = (e: Entry) => `${e.date}, ${e.minutes} min, ${e.category}, "${e.title}"`;
 
 function proposalCommand(config: Cfg, command: 'proposals' | 'approve' | 'reject', values: Values) {
@@ -229,6 +332,9 @@ function main() {
     return console.log(`OK: ${entries.length} valid ${entries.length === 1 ? 'entry' : 'entries'} in ${config.file}`);
   }
 
+  if (command === 'list') return listCommand(config, values);
+  if (command === 'stats') return statsCommand(config, values);
+  if (command === 'report') return reportCommand(config, values);
   if (command === 'category') return categoryCommand(config, positionals[1], positionals[2], values);
   if (command === 'proposals' || command === 'approve' || command === 'reject') {
     return proposalCommand(config, command, values);
