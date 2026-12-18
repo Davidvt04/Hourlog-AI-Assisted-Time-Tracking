@@ -31,12 +31,16 @@ export function withFileLock<T>(file: string, fn: () => T, options: LockOptions 
   const lock = lockFileFor(file);
   const deadline = Date.now() + timeoutMs;
   let fd: number | undefined;
+  let busy: NodeJS.ErrnoException | undefined;
   for (;;) {
     try {
       fd = fs.openSync(lock, 'wx');
       break;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      busy = e as NodeJS.ErrnoException;
+      // On Windows, a lock that another process is deleting right now fails with EPERM or EACCES instead of
+      // EEXIST: that is also "busy, try again". If it never clears up, the real error is reported below.
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(busy.code ?? '')) throw e;
     }
     try {
       if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) {
@@ -47,6 +51,7 @@ export function withFileLock<T>(file: string, fn: () => T, options: LockOptions 
       continue; // it was released in between: try again right away
     }
     if (Date.now() > deadline) {
+      if (busy?.code === 'EPERM' || busy?.code === 'EACCES') throw busy; // not contention: we cannot create the lock
       throw new Error(`${path.basename(file)} is being modified by another process; try again in a moment.`);
     }
     sleep(20);
@@ -57,10 +62,16 @@ export function withFileLock<T>(file: string, fn: () => T, options: LockOptions 
   } finally {
     held.delete(key);
     fs.closeSync(fd);
-    try {
-      fs.unlinkSync(lock);
-    } catch {
-      // already gone
+    // On Windows, deleting can fail for a moment (antivirus, indexer); a lock left behind would block everyone
+    // until it goes stale, so retry a few times.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        fs.unlinkSync(lock);
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') break;
+        sleep(10);
+      }
     }
   }
 }
