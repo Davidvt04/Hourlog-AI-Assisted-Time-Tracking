@@ -5,8 +5,11 @@ on:
     tags:
       - "v*"
 
+# Publishing uses Marketplace Trusted Publishing (OIDC): there is no token or secret to store or renew.
+# The policy is created once on the publisher page (see "Para publicar" in analisis-funcional.md).
 permissions:
   contents: write # needed to attach the .vsix to the GitHub release
+  id-token: write # needed to get the OIDC token that vsce exchanges for a Marketplace credential
 
 jobs:
   publish:
@@ -16,7 +19,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 22 # @vscode/vsce 4 needs Node 22 or later; the tests need 22.18 or later
           cache: npm
 
       - run: npm ci
@@ -37,9 +40,7 @@ jobs:
         run: npx vsce package --out hourlog.vsix
 
       - name: Publish to the Marketplace
-        run: npx vsce publish --packagePath hourlog.vsix -p "$VSCE_PAT"
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx vsce publish --oidc --packagePath hourlog.vsix
 
       - name: Create GitHub release with the .vsix
         uses: softprops/action-gh-release@v2
