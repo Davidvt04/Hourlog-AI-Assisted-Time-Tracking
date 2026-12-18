@@ -12,6 +12,14 @@ Track your hours, and your AI agents' hours, in one CSV per person inside your p
 - **AI agents**: they record with a small CLI and their entries are saved as `proposed`. You confirm or reject them from the editor (or tell an agent to do it for you); only the confirmed ones count in the report. Agents can also manage the categories, always asking you first for what cannot be undone.
 - **Report** in Markdown or PDF (with the Hourlog logo), for any period: totals by person, category, reference and week, who did what, proposals to review and warnings. The CLI can also write it as JSON or CSV.
 
+### What a report looks like
+
+<p align="center">
+  <img src="media/screenshots/report-pdf.png" alt="PDF report with the Hourlog logo: totals by person, category, reference and week" width="520">
+</p>
+
+*PDF report with example data.*
+
 ## Usage
 
 Commands (palette `Ctrl+Shift+P`, type "Hourlog"):
