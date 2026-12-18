@@ -11,3 +11,6 @@ analisis-funcional.md
 hourlog/**
 AGENTS.md
 media/logo.svg
+.claude/**
+.github/**
+.hourlog.local.json

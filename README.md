@@ -1,4 +1,8 @@
-# Hourlog: AI-Assisted Time Tracking
+<p align="center">
+  <img src="media/logo.png" alt="Hourlog logo: a clock face that doubles as a robot head" width="128" height="128">
+</p>
+
+<h1 align="center">Hourlog: AI-Assisted Time Tracking</h1>
 
 Track your hours, and your AI agents' hours, in one CSV per person inside your project. No accounts, no external services.
 
