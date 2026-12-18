@@ -25,12 +25,12 @@ const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 function getConfig(quiet = false): Config | undefined {
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (!folder) {
-    if (!quiet) vscode.window.showErrorMessage('Hourlog necesita una carpeta abierta para guardar el CSV de horas.');
+    if (!quiet) vscode.window.showErrorMessage('Hourlog needs an open folder to save the hours CSV.');
     return undefined;
   }
   const s = vscode.workspace.getConfiguration('hourlog');
   try {
-    // El nombre no se lee de los ajustes de VS Code: la CLI de los agentes no los ve. Va en .hourlog.local.json.
+    // The name is not read from VS Code settings: the agents' CLI cannot see them. It goes in .hourlog.local.json.
     return loadConfig(folder.uri.fsPath, {
       file: s.get<string>('file'),
       categories: s.get<string[]>('categories'),
@@ -42,20 +42,20 @@ function getConfig(quiet = false): Config | undefined {
 }
 
 const SCOPE_KEY = 'hourlog.statsScope';
-const NEW_CATEGORY = '$(add) Nueva categoría…';
+const NEW_CATEGORY = '$(add) New category…';
 
 const MAX_CATEGORY = 40;
 
-/** Guarda la lista de categorías donde se leen: .hourlog.json (lo lee el CLI), el ajuste de VS Code si está en uso y los archivos de instrucciones. */
+/** Saves the category list where it is read: .hourlog.json (read by the CLI), the VS Code setting if it is in use, and the instruction files. */
 async function saveCategories(config: Config, categories: string[]): Promise<void> {
   updateStoredConfig(config.root, { categories });
-  // El ajuste de VS Code, si está en uso, tiene prioridad en la extensión.
+  // The VS Code setting, if in use, takes priority in the extension.
   const setting = vscode.workspace.getConfiguration('hourlog');
   if (setting.get<string[]>('categories')?.length) {
     await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
   }
-  // Mantiene al día la lista en los archivos de instrucciones que ya tengan el bloque.
-  // Si uno falla, las categorías ya están guardadas: se avisa pero no se cancela.
+  // Keeps the list up to date in the instruction files that already have the block.
+  // If one fails, the categories are already saved: a warning is shown but nothing is cancelled.
   for (const f of INSTRUCTION_FILES) {
     try {
       writeAgentsSnippet({ ...config, categories }, f, false);
@@ -65,20 +65,20 @@ async function saveCategories(config: Config, categories: string[]): Promise<voi
   }
 }
 
-/** Todos los CSV de horas (los de cada persona), que comparten la misma lista de categorías. */
+/** All the hours CSVs (one per person), which share the same category list. */
 function csvFiles(config: Config): string[] {
   return listCsvFiles(path.dirname(config.file));
 }
 
-/** Cuántas entradas válidas usan la categoría, en todos los CSV. */
+/** How many valid entries use the category, across all the CSVs. */
 function countCategory(config: Config, name: string): number {
   return csvFiles(config).reduce(
-    (n, f) => n + readEntries(f, config.categories).entries.filter((e) => e.categoria === name).length,
+    (n, f) => n + readEntries(f, config.categories).entries.filter((e) => e.category === name).length,
     0,
   );
 }
 
-/** Mueve las entradas de una categoría a otra en todos los CSV. Devuelve los archivos que no se pudieron tocar. */
+/** Moves the entries of one category to another in all the CSVs. Returns the files that could not be touched. */
 function moveEntries(config: Config, from: string, to: string): { moved: number; failed: string[] } {
   let moved = 0;
   const failed: string[] = [];
@@ -94,18 +94,18 @@ function moveEntries(config: Config, from: string, to: string): { moved: number;
 
 const categoryNameCheck = (config: Config, current?: string) => (v: string) => {
   const name = v.trim();
-  if (!name) return 'El nombre no puede estar vacío';
-  if (name.length > MAX_CATEGORY) return `Máximo ${MAX_CATEGORY} caracteres`;
+  if (!name) return 'The name cannot be empty';
+  if (name.length > MAX_CATEGORY) return `At most ${MAX_CATEGORY} characters`;
   const same = normalizeCategory(name, config.categories);
-  if (same && same !== current) return 'Esa categoría ya existe';
+  if (same && same !== current) return 'That category already exists';
   return undefined;
 };
 
-/** Pide el nombre de una categoría nueva y la guarda. Devuelve el nombre, o undefined si se cancela o falla. */
+/** Asks for the name of a new category and saves it. Returns the name, or undefined if cancelled or it fails. */
 async function addCategory(config: Config): Promise<string | undefined> {
   const raw = await vscode.window.showInputBox({
-    title: 'Hourlog: nueva categoría',
-    prompt: 'Nombre de la categoría',
+    title: 'Hourlog: new category',
+    prompt: 'Name of the category',
     ignoreFocusOut: true,
     validateInput: categoryNameCheck(config),
   });
@@ -117,20 +117,20 @@ async function addCategory(config: Config): Promise<string | undefined> {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return undefined;
   }
-  vscode.window.showInformationMessage(`Hourlog: categoría «${name}» añadida.`);
+  vscode.window.showInformationMessage(`Hourlog: category “${name}” added.`);
   return name;
 }
 
 async function renameCategory(config: Config) {
   const old = await vscode.window.showQuickPick(config.categories, {
-    title: 'Hourlog: renombrar categoría',
-    placeHolder: '¿Qué categoría quieres renombrar?',
+    title: 'Hourlog: rename category',
+    placeHolder: 'Which category do you want to rename?',
     ignoreFocusOut: true,
   });
   if (old === undefined) return;
   const raw = await vscode.window.showInputBox({
-    title: `Hourlog: renombrar «${old}»`,
-    prompt: 'Nuevo nombre. Las entradas que ya la usan se actualizan.',
+    title: `Hourlog: rename “${old}”`,
+    prompt: 'New name. The entries that already use it are updated.',
     value: old,
     ignoreFocusOut: true,
     validateInput: categoryNameCheck(config, old),
@@ -146,21 +146,21 @@ async function renameCategory(config: Config) {
   const { moved, failed } = moveEntries(config, old, name);
   if (failed.length) {
     vscode.window.showWarningMessage(
-      `Hourlog: «${old}» ahora se llama «${name}», pero estos archivos no se pudieron actualizar y sus filas conservan el nombre antiguo: ${failed.join(' | ')}`,
+      `Hourlog: “${old}” is now called “${name}”, but these files could not be updated and their rows keep the old name: ${failed.join(' | ')}`,
     );
   } else {
-    vscode.window.showInformationMessage(`Hourlog: «${old}» ahora es «${name}» (${moved} entrada(s) actualizadas).`);
+    vscode.window.showInformationMessage(`Hourlog: “${old}” is now “${name}” (${moved} entry(ies) updated).`);
   }
 }
 
 async function deleteCategory(config: Config) {
   if (config.categories.length <= 1) {
-    vscode.window.showInformationMessage('Hourlog: debe quedar al menos una categoría.');
+    vscode.window.showInformationMessage('Hourlog: at least one category must remain.');
     return;
   }
   const old = await vscode.window.showQuickPick(config.categories, {
-    title: 'Hourlog: eliminar categoría',
-    placeHolder: '¿Qué categoría quieres eliminar?',
+    title: 'Hourlog: delete category',
+    placeHolder: 'Which category do you want to delete?',
     ignoreFocusOut: true,
   });
   if (old === undefined) return;
@@ -168,23 +168,23 @@ async function deleteCategory(config: Config) {
   const used = countCategory(config, old);
   let target: string | undefined;
   if (used > 0) {
-    // Si no se movieran, esas filas quedarían inválidas y se ignorarían en el informe.
+    // If they were not moved, those rows would become invalid and be ignored in the report.
     target = await vscode.window.showQuickPick(others, {
-      title: `Hourlog: «${old}» la usan ${used} entrada(s)`,
-      placeHolder: '¿A qué categoría las muevo?',
+      title: `Hourlog: “${old}” is used by ${used} entry(ies)`,
+      placeHolder: 'Which category should I move them to?',
       ignoreFocusOut: true,
     });
     if (target === undefined) return;
   }
-  const detail = target ? `Las ${used} entrada(s) que la usan pasarán a «${target}».` : 'No la usa ninguna entrada.';
-  const ok = await vscode.window.showWarningMessage(`¿Eliminar la categoría «${old}»?`, { modal: true, detail }, 'Eliminar');
+  const detail = target ? `The ${used} entry(ies) that use it will move to “${target}”.` : 'No entry uses it.';
+  const ok = await vscode.window.showWarningMessage(`Delete the category “${old}”?`, { modal: true, detail }, 'Delete');
   if (!ok) return;
   if (target) {
     const { failed } = moveEntries(config, old, target);
     if (failed.length) {
-      // Aún hay filas con la categoría: no se elimina para no dejarlas inválidas.
+      // Some rows still have the category: it is not deleted so they do not become invalid.
       vscode.window.showErrorMessage(
-        `Hourlog: no se eliminó «${old}» porque no se pudieron actualizar: ${failed.join(' | ')}`,
+        `Hourlog: “${old}” was not deleted because these could not be updated: ${failed.join(' | ')}`,
       );
       return;
     }
@@ -195,111 +195,111 @@ async function deleteCategory(config: Config) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return;
   }
-  vscode.window.showInformationMessage(`Hourlog: categoría «${old}» eliminada.`);
+  vscode.window.showInformationMessage(`Hourlog: category “${old}” deleted.`);
 }
 
 async function manageCategories(config: Config) {
   const action = await vscode.window.showQuickPick(
     [
-      { label: '$(add) Añadir categoría', run: addCategory },
-      { label: '$(edit) Renombrar categoría', run: renameCategory },
-      { label: '$(trash) Eliminar categoría', run: deleteCategory },
+      { label: '$(add) Add category', run: addCategory },
+      { label: '$(edit) Rename category', run: renameCategory },
+      { label: '$(trash) Delete category', run: deleteCategory },
     ],
-    { title: 'Hourlog: categorías', placeHolder: config.categories.join(', '), ignoreFocusOut: true },
+    { title: 'Hourlog: categories', placeHolder: config.categories.join(', '), ignoreFocusOut: true },
   );
   if (action) await action.run(config);
 }
 
-/** Pide al usuario los campos de una entrada. Devuelve undefined si cancela. */
+/** Asks the user for the fields of an entry. Returns undefined if cancelled. */
 async function askEntry(
   config: Config,
-  base: { fecha: string; minutos: number; inicio: string; fin: string },
+  base: { date: string; minutes: number; start: string; end: string },
   opts: { askDate?: boolean; initial?: Entry } = {},
 ): Promise<Entry | undefined> {
-  const initial = opts.initial; // al editar, cada paso parte del valor actual
+  const initial = opts.initial; // when editing, each step starts from the current value
   const total = opts.askDate ? 7 : 6;
   let step = 0;
-  const prefix = initial ? 'Hourlog · editar' : 'Hourlog';
+  const prefix = initial ? 'Hourlog · edit' : 'Hourlog';
   const title = (name: string) => `${prefix} (${++step}/${total}): ${name}`;
   const first = (current: string | undefined, all: string[]) =>
-    current === undefined ? all : [current, ...all.filter((c) => c !== current)]; // el actual, el primero de la lista
+    current === undefined ? all : [current, ...all.filter((c) => c !== current)]; // the current one, first in the list
 
-  let fecha = base.fecha;
+  let date = base.date;
   if (opts.askDate) {
     const input = await vscode.window.showInputBox({
-      title: title('fecha'),
-      prompt: 'Día en que trabajaste (AAAA-MM-DD)',
-      value: base.fecha,
+      title: title('date'),
+      prompt: 'Day you worked (YYYY-MM-DD)',
+      value: base.date,
       ignoreFocusOut: true,
-      validateInput: (v) => (isValidDate(v.trim()) ? undefined : 'Usa el formato AAAA-MM-DD con una fecha real'),
+      validateInput: (v) => (isValidDate(v.trim()) ? undefined : 'Use the format YYYY-MM-DD with a real date'),
     });
     if (input === undefined) return undefined;
-    fecha = input.trim();
+    date = input.trim();
   }
-  const titulo = await vscode.window.showInputBox({
-    title: title('título'),
-    prompt: 'Resumen corto de lo que hiciste',
-    value: initial?.titulo,
+  const entryTitle = await vscode.window.showInputBox({
+    title: title('title'),
+    prompt: 'Short summary of what you did',
+    value: initial?.title,
     ignoreFocusOut: true,
-    validateInput: (v) => (v.trim() ? undefined : 'El título es obligatorio'),
+    validateInput: (v) => (v.trim() ? undefined : 'The title is required'),
   });
-  if (titulo === undefined) return undefined;
-  const descripcion = await vscode.window.showInputBox({
-    title: title('descripción'),
-    prompt: 'Qué se hizo',
-    value: initial?.descripcion,
+  if (entryTitle === undefined) return undefined;
+  const description = await vscode.window.showInputBox({
+    title: title('description'),
+    prompt: 'What was done',
+    value: initial?.description,
     ignoreFocusOut: true,
-    validateInput: (v) => (v.trim() ? undefined : 'La descripción es obligatoria'),
+    validateInput: (v) => (v.trim() ? undefined : 'The description is required'),
   });
-  if (descripcion === undefined) return undefined;
-  const referencia = await vscode.window.showInputBox({
-    title: title('referencia (opcional)'),
-    prompt: 'Issue, ticket, URL... Sirve para agrupar en el informe',
-    value: initial?.referencia,
-    ignoreFocusOut: true,
-  });
-  if (referencia === undefined) return undefined;
-  let categoria = await vscode.window.showQuickPick([...first(initial?.categoria, config.categories), NEW_CATEGORY], {
-    title: title('categoría'),
+  if (description === undefined) return undefined;
+  const reference = await vscode.window.showInputBox({
+    title: title('reference (optional)'),
+    prompt: 'Issue, ticket, URL... Used to group in the report',
+    value: initial?.reference,
     ignoreFocusOut: true,
   });
-  if (categoria === undefined) return undefined;
-  if (categoria === NEW_CATEGORY) {
-    categoria = await addCategory(config);
-    if (categoria === undefined) return undefined;
+  if (reference === undefined) return undefined;
+  let category = await vscode.window.showQuickPick([...first(initial?.category, config.categories), NEW_CATEGORY], {
+    title: title('category'),
+    ignoreFocusOut: true,
+  });
+  if (category === undefined) return undefined;
+  if (category === NEW_CATEGORY) {
+    category = await addCategory(config);
+    if (category === undefined) return undefined;
   }
-  const agente = await vscode.window.showQuickPick(first(initial && (initial.con_agente === 'si' ? 'Sí' : 'No'), ['No', 'Sí']), {
-    title: title('¿has trabajado con un agente de IA?'),
+  const agent = await vscode.window.showQuickPick(first(initial && (initial.with_agent === 'yes' ? 'Yes' : 'No'), ['No', 'Yes']), {
+    title: title('did you work with an AI agent?'),
     ignoreFocusOut: true,
   });
-  if (agente === undefined) return undefined;
-  const minutos = await vscode.window.showInputBox({
-    title: title('minutos'),
-    value: String(base.minutos),
+  if (agent === undefined) return undefined;
+  const minutes = await vscode.window.showInputBox({
+    title: title('minutes'),
+    value: String(base.minutes),
     ignoreFocusOut: true,
-    validateInput: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 1440 ? undefined : 'Entero entre 1 y 1440'),
+    validateInput: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 1440 ? undefined : 'Whole number between 1 and 1440'),
   });
-  if (minutos === undefined) return undefined;
+  if (minutes === undefined) return undefined;
   return {
-    fecha,
-    minutos: Number(minutos),
-    inicio: base.inicio,
-    fin: base.fin,
-    titulo,
-    descripcion,
-    referencia,
-    categoria,
-    con_agente: agente === 'Sí' ? 'si' : 'no',
-    estado: 'confirmada',
+    date,
+    minutes: Number(minutes),
+    start: base.start,
+    end: base.end,
+    title: entryTitle,
+    description,
+    reference,
+    category,
+    with_agent: agent === 'Yes' ? 'yes' : 'no',
+    status: 'confirmed',
   };
 }
 
 function save(config: Config, entry: Entry): boolean {
   try {
-    // Se recarga la configuración: la categoría puede haberse creado mientras se rellenaba el formulario.
+    // The configuration is reloaded: the category may have been created while the form was being filled in.
     const fresh = getConfig(true) ?? config;
     appendEntry(fresh.file, entry, fresh.categories);
-    vscode.window.showInformationMessage(`Hourlog: ${entry.minutos} min registrados en ${path.basename(config.file)}.`);
+    vscode.window.showInformationMessage(`Hourlog: ${entry.minutes} min recorded in ${path.basename(config.file)}.`);
     return true;
   } catch (e) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
@@ -307,27 +307,27 @@ function save(config: Config, entry: Entry): boolean {
   }
 }
 
-async function reviewProposals(action: 'confirmar' | 'rechazar') {
+async function reviewProposals(action: 'confirm' | 'reject') {
   const config = getConfig();
   if (!config) return;
   const { entries, errors } = readEntries(config.file, config.categories);
   if (errors.length) {
-    vscode.window.showErrorMessage(`Hourlog: el CSV tiene errores. ${errors[0]}`);
+    vscode.window.showErrorMessage(`Hourlog: the CSV has errors. ${errors[0]}`);
     return;
   }
-  const proposals = entries.filter((e) => e.estado === 'propuesta');
+  const proposals = entries.filter((e) => e.status === 'proposed');
   if (!proposals.length) {
-    vscode.window.showInformationMessage('Hourlog: no hay propuestas pendientes.');
+    vscode.window.showInformationMessage('Hourlog: there are no pending proposals.');
     return;
   }
   const items = proposals.map((e) => ({
-    label: e.titulo,
-    description: `${e.minutos} min · ${e.fecha} · ${e.categoria}`,
-    detail: e.descripcion,
+    label: e.title,
+    description: `${e.minutes} min · ${e.date} · ${e.category}`,
+    detail: e.description,
     entry: e,
   }));
   const picked = await vscode.window.showQuickPick(items, {
-    title: `Hourlog: propuestas a ${action}`,
+    title: `Hourlog: proposals to ${action}`,
     canPickMany: true,
     matchOnDetail: true,
     ignoreFocusOut: true,
@@ -336,57 +336,65 @@ async function reviewProposals(action: 'confirmar' | 'rechazar') {
   applyProposals(config, picked.map((p) => p.entry), action);
 }
 
-function applyProposals(config: Config, targets: Entry[], action: 'confirmar' | 'rechazar') {
-  // Las entradas leídas son objetos nuevos en cada lectura, así que se comparan por contenido.
+function applyProposals(config: Config, targets: Entry[], action: 'confirm' | 'reject') {
+  // The entries read are new objects on each read, so they are compared by content.
   const key = (e: Entry) => JSON.stringify(e);
   const keys = new Set(targets.map(key));
   try {
     const n = updateEntries(config.file, config.categories, (e) => {
-      if (e.estado !== 'propuesta' || !keys.has(key(e))) return undefined;
-      return action === 'confirmar' ? { ...e, estado: 'confirmada' } : null;
+      if (e.status !== 'proposed' || !keys.has(key(e))) return undefined;
+      return action === 'confirm' ? { ...e, status: 'confirmed' } : null;
     });
-    vscode.window.showInformationMessage(`Hourlog: ${n} propuesta(s) ${action === 'confirmar' ? 'confirmada(s)' : 'rechazada(s)'}.`);
+    vscode.window.showInformationMessage(`Hourlog: ${n} proposal(s) ${action === 'confirm' ? 'confirmed' : 'rejected'}.`);
   } catch (e) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
   }
 }
 
 const AGENT_PROMPT =
-  'Cierra la sesión de Hourlog: ejecuta `node .hourlog/hourlog.js stop --titulo "..." --descripcion "..." --categoria "..."` con un título, una descripción y una categoría de lo que hemos hecho en esta sesión. Los minutos los calcula el cronómetro.';
+  'Close the Hourlog session: run `node .hourlog/hourlog.js stop --title "..." --description "..." --category "..."` with a title, a description and a category for what we did in this session. The timer computes the minutes.';
 
 const SNIPPET_START = '<!-- hourlog:start -->';
 const SNIPPET_END = '<!-- hourlog:end -->';
 
 function agentSnippet(config: Config): string {
   return `${SNIPPET_START}
-## Registro de horas (Hourlog)
+## Time tracking (Hourlog)
 
-Si la persona inició el cronómetro de Hourlog y te pide cerrar la sesión (o terminas el trabajo), ciérralo con:
-
-\`\`\`
-node .hourlog/hourlog.js stop --titulo "..." --descripcion "..." --categoria "<categoría>" [--referencia "..."]
-\`\`\`
-
-Los minutos, la fecha y las horas salen del cronómetro: no los indiques. Si el comando dice que no hay cronómetro en marcha, no lo inventes: avisa a la persona. Solo en ese caso, o si ella te lo pide, registra una estimación con:
+If the person started the Hourlog timer and asks you to close the session (or you finish the work), close it with:
 
 \`\`\`
-node .hourlog/hourlog.js add --titulo "..." --descripcion "..." --minutos N --categoria "<categoría>" [--referencia "..."]
+node .hourlog/hourlog.js stop --title "..." --description "..." --category "<category>" [--reference "..."]
 \`\`\`
 
-- Categorías válidas: ${config.categories.join(', ')}.
-- No edites los CSV de horas a mano: usa siempre este comando. Si falla, lee el error y corrige los datos.
-- Tus entradas quedan como \`propuesta\`; la persona las confirma desde VS Code. No las confirmes tú.
-- El tiempo es una estimación honesta de tu parte de la sesión; no inventes duraciones largas.
+The minutes, date and times come from the timer: do not provide them. If the command says no timer is running, do not make one up: tell the person. Only in that case, or if they ask you to, record an estimate with:
+
+\`\`\`
+node .hourlog/hourlog.js add --title "..." --description "..." --minutes N --category "<category>" [--reference "..."]
+\`\`\`
+
+To check or start the timer:
+
+\`\`\`
+node .hourlog/hourlog.js status
+node .hourlog/hourlog.js start [--ago N]
+\`\`\`
+
+- \`status\` only reports. Run \`start\` only if the person asks you to; \`--ago N\` starts it N minutes ago. If one is already running, it fails: do not restart it or write \`.hourlog/timer.json\` by hand.
+- Valid categories: ${config.categories.join(', ')}.
+- Do not edit the hours CSVs by hand: always use this command. If it fails, read the error and fix the data.
+- Your entries are saved as \`proposed\`; the person confirms them from VS Code. Do not confirm them yourself.
+- The time is an honest estimate of your part of the session; do not invent long durations.
 ${SNIPPET_END}
 `;
 }
 
-/** Archivos de instrucciones donde puede ir el bloque. Claude Code lee CLAUDE.md; otros agentes, AGENTS.md. */
+/** Instruction files where the block can go. Claude Code reads CLAUDE.md; other agents, AGENTS.md. */
 const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const;
 
 /**
- * Escribe el bloque de Hourlog en un archivo de instrucciones. Si `create` es false, solo actualiza un bloque
- * que ya exista. Lanza un error si el archivo tiene una marca de Hourlog sin pareja (no lo toca).
+ * Writes the Hourlog block into an instruction file. If `create` is false, it only updates a block
+ * that already exists. Throws if the file has an unpaired Hourlog marker (it does not touch it).
  */
 function writeAgentsSnippet(config: Config, fileName: string, create: boolean) {
   const file = path.join(config.root, fileName);
@@ -395,7 +403,7 @@ function writeAgentsSnippet(config: Config, fileName: string, create: boolean) {
   const start = text.indexOf(SNIPPET_START);
   const end = text.indexOf(SNIPPET_END);
   if ((start === -1) !== (end === -1) || (start !== -1 && end < start)) {
-    throw new Error(`${fileName} tiene una marca de Hourlog sin su pareja; corrígela a mano y no se ha modificado.`);
+    throw new Error(`${fileName} has an unpaired Hourlog marker; fix it by hand. The file was not modified.`);
   }
   const hasBlock = start !== -1;
   if (!hasBlock && !create) return;
@@ -412,22 +420,22 @@ async function setupAgents(ctx: vscode.ExtensionContext) {
   if (!config) return;
   const targets = await vscode.window.showQuickPick(
     [
-      { label: 'AGENTS.md', description: 'Codex, Copilot, Cursor y otros agentes', picked: true },
-      { label: 'CLAUDE.md', description: 'Claude Code (no lee AGENTS.md)' },
+      { label: 'AGENTS.md', description: 'Codex, Copilot, Cursor and other agents', picked: true },
+      { label: 'CLAUDE.md', description: 'Claude Code (does not read AGENTS.md)' },
     ],
     {
-      title: 'Hourlog: ¿dónde escribo las instrucciones para el agente?',
-      placeHolder: 'Si ya existe el archivo, solo se añade o actualiza el bloque de Hourlog',
+      title: 'Hourlog: where should I write the instructions for the agent?',
+      placeHolder: 'If the file already exists, only the Hourlog block is added or updated',
       canPickMany: true,
       ignoreFocusOut: true,
     },
   );
-  if (!targets?.length) return; // cancelado: no se toca nada
+  if (!targets?.length) return; // cancelled: nothing is touched
 
   const hourlogDir = path.join(config.root, '.hourlog');
   fs.mkdirSync(hourlogDir, { recursive: true });
   fs.copyFileSync(ctx.asAbsolutePath(path.join('dist', 'hourlog.js')), path.join(hourlogDir, 'hourlog.js'));
-  // .hourlog.json es compartido: solo lleva las categorías. El nombre y el CSV personales van en .hourlog.local.json.
+  // .hourlog.json is shared: it only holds the categories. The personal name and CSV go in .hourlog.local.json.
   updateStoredConfig(config.root, { categories: config.categories });
   const ignored = ensureGitignore(config.root);
 
@@ -443,22 +451,22 @@ async function setupAgents(ctx: vscode.ExtensionContext) {
   }
   if (written.length) {
     vscode.window.showInformationMessage(
-      `Hourlog: creados .hourlog.json y .hourlog/hourlog.js, e instrucciones en ${written.join(' y ')}.${ignored.length ? ' Añadido a .gitignore: ' + ignored.join(', ') + '.' : ''}`,
+      `Hourlog: created .hourlog.json and .hourlog/hourlog.js, and instructions in ${written.join(' and ')}.${ignored.length ? ' Added to .gitignore: ' + ignored.join(', ') + '.' : ''}`,
     );
   }
   if (failed.length) vscode.window.showErrorMessage(`Hourlog: ${failed.join(' ')}`);
-  // Sin un nombre fijado, tu CSV depende de Git o del sistema: se pide aquí, una vez.
+  // Without a name set, your CSV depends on Git or the system: it is asked for here, once.
   if (config.personSource === 'git' || config.personSource === 'system') await setPerson(config);
 }
 
-/** Fija tu nombre en .hourlog.local.json (no se sube a Git). Con él se nombra tu CSV de horas. */
+/** Sets your name in .hourlog.local.json (not committed to Git). Your hours CSV is named after it. */
 async function setPerson(config: Config) {
   const raw = await vscode.window.showInputBox({
-    title: 'Hourlog: tu nombre',
-    prompt: 'Con este nombre se llama tu CSV de horas. Se guarda en .hourlog.local.json, que no se sube a Git.',
+    title: 'Hourlog: your name',
+    prompt: 'Your hours CSV is named after it. It is saved in .hourlog.local.json, which is not committed to Git.',
     value: config.person,
     ignoreFocusOut: true,
-    validateInput: (v) => (!v.trim() ? 'El nombre no puede estar vacío' : v.trim().length > 60 ? 'Máximo 60 caracteres' : undefined),
+    validateInput: (v) => (!v.trim() ? 'The name cannot be empty' : v.trim().length > 60 ? 'At most 60 characters' : undefined),
   });
   const name = raw?.trim();
   if (!name || (name === config.person && config.personSource === 'local')) return;
@@ -469,38 +477,38 @@ async function setPerson(config: Config) {
     vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
     return;
   }
-  // Tu CSV se llama como tú: si el nombre cambia, el panel pasaría a leer otro archivo. Se ofrece conservar lo registrado.
+  // Your CSV is named after you: if the name changes, the panel would read a different file. Offer to keep what was recorded.
   const after = getConfig(true);
   if (after && after.file !== config.file && fs.existsSync(config.file) && !fs.existsSync(after.file)) {
     const ok = await vscode.window.showWarningMessage(
-      `Tus horas están en ${path.basename(config.file)}`,
+      `Your hours are in ${path.basename(config.file)}`,
       {
         modal: true,
-        detail: `Con el nombre «${name}», Hourlog leerá ${path.basename(after.file)}, que aún no existe. ¿Renombro tu CSV actual para conservar tus entradas?`,
+        detail: `With the name “${name}”, Hourlog will read ${path.basename(after.file)}, which does not exist yet. Rename your current CSV to keep your entries?`,
       },
-      'Renombrar CSV',
+      'Rename CSV',
     );
     if (ok) {
       try {
         fs.renameSync(config.file, after.file);
       } catch (e) {
-        vscode.window.showErrorMessage(`Hourlog: no se pudo renombrar el CSV: ${(e as Error).message}`);
+        vscode.window.showErrorMessage(`Hourlog: could not rename the CSV: ${(e as Error).message}`);
       }
     }
   }
-  vscode.window.showInformationMessage(`Hourlog: tu nombre es ahora «${name}».`);
+  vscode.window.showInformationMessage(`Hourlog: your name is now “${name}”.`);
 }
 
 export function activate(ctx: vscode.ExtensionContext) {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   status.command = 'hourlog.toggle';
-  // El cronómetro vive en .hourlog/timer.json para que el CLI de los agentes también lo vea.
+  // The timer lives in .hourlog/timer.json so the agents' CLI can see it too.
   const state = () => {
     const config = getConfig(true);
     return config ? readTimer(config.root) : undefined;
   };
 
-  // Ámbito de las estadísticas: solo yo o todo el equipo. Se recuerda por proyecto.
+  // Statistics scope: just me or the whole team. Remembered per project.
   const statsScope = () => ctx.workspaceState.get<StatsScope>(SCOPE_KEY, 'mine');
   const sections = { 'hourlog.panel': 'actions', 'hourlog.recent': 'recent', 'hourlog.stats': 'stats' } as const;
   const panels = Object.entries(sections).map(([viewId, section]) => {
@@ -510,12 +518,12 @@ export function activate(ctx: vscode.ExtensionContext) {
   });
   const refreshPanels = () => panels.forEach((p) => p.refresh());
 
-  // Refresca el panel cuando cambia cualquier CSV (también cuando escribe un agente) o los ajustes.
+  // Refreshes the panel when any CSV changes (also when an agent writes) or the settings change.
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.csv');
   watcher.onDidChange(() => refreshPanels());
   watcher.onDidCreate(() => refreshPanels());
   watcher.onDidDelete(() => refreshPanels());
-  // Cuando un agente cierra el cronómetro con `hourlog stop`, el archivo desaparece: refresca la barra de estado.
+  // When an agent closes the timer with `hourlog stop`, the file disappears: refresh the status bar.
   const timerWatcher = vscode.workspace.createFileSystemWatcher('**/.hourlog/timer.json');
   timerWatcher.onDidChange(() => render());
   timerWatcher.onDidCreate(() => render());
@@ -527,15 +535,15 @@ export function activate(ctx: vscode.ExtensionContext) {
   );
 
   const render = () => {
-    panels[0].refresh(); // solo la sección de acciones muestra el cronómetro
+    panels[0].refresh(); // only the actions section shows the timer
     const s = state();
     if (s) {
       const mins = Math.floor((Date.now() - s.start) / 60000);
       status.text = `$(watch) Hourlog ${Math.floor(mins / 60)}:${pad(mins % 60)}`;
-      status.tooltip = `En marcha desde las ${timeOf(new Date(s.start))}. Clic para parar y registrar.`;
+      status.tooltip = `Running since ${timeOf(new Date(s.start))}. Click to stop and record.`;
     } else {
       status.text = '$(clock) Hourlog';
-      status.tooltip = 'Clic para iniciar el cronómetro';
+      status.tooltip = 'Click to start the timer';
     }
     status.show();
   };
@@ -545,7 +553,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   const reg = (id: string, fn: (...args: any[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   const start = async (minutesAgo = 0) => {
-    if (state()) return vscode.window.showInformationMessage('Hourlog: el cronómetro ya está en marcha.');
+    if (state()) return vscode.window.showInformationMessage('Hourlog: the timer is already running.');
     const config = getConfig();
     if (!config) return;
     writeTimer(config.root, { start: Date.now() - minutesAgo * 60000 });
@@ -554,30 +562,30 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   const stop = async () => {
     const s = state();
-    if (!s) return vscode.window.showInformationMessage('Hourlog: el cronómetro no está en marcha.');
+    if (!s) return vscode.window.showInformationMessage('Hourlog: the timer is not running.');
     const config = getConfig();
     if (!config) return;
     if (fs.existsSync(path.join(config.root, '.hourlog', 'hourlog.js'))) {
       const who = await vscode.window.showQuickPick(
         [
-          { label: 'Rellenarlo yo', action: 'self' },
-          { label: 'Que lo rellene el agente', description: 'copia al portapapeles la instrucción para tu agente', action: 'agent' },
-          { label: 'Descartar cronómetro', description: 'sin registrar nada', action: 'discard' },
+          { label: 'Fill it in myself', action: 'self' },
+          { label: 'Let the agent fill it in', description: 'copies the instruction for your agent to the clipboard', action: 'agent' },
+          { label: 'Discard timer', description: 'without recording anything', action: 'discard' },
         ],
-        { title: 'Hourlog: parar cronómetro', ignoreFocusOut: true },
+        { title: 'Hourlog: stop timer', ignoreFocusOut: true },
       );
-      if (!who) return; // cancelado: el cronómetro sigue en marcha
-      if (who.action === 'discard') return vscode.commands.executeCommand('hourlog.cancel'); // pide confirmación
+      if (!who) return; // cancelled: the timer keeps running
+      if (who.action === 'discard') return vscode.commands.executeCommand('hourlog.cancel'); // asks for confirmation
       if (who.action === 'agent') {
         await vscode.env.clipboard.writeText(AGENT_PROMPT);
         vscode.window.showInformationMessage(
-          'Hourlog: instrucción copiada. Pégala en el chat de tu agente; el cronómetro sigue en marcha hasta que él ejecute "hourlog stop".',
+          'Hourlog: instruction copied. Paste it into your agent\'s chat; the timer keeps running until it runs "hourlog stop".',
         );
         return;
       }
     }
     const entry = await askEntry(config, elapsedFields(s.start));
-    if (!entry) return; // cancelado: el cronómetro sigue en marcha
+    if (!entry) return; // cancelled: the timer keeps running
     if (save(config, entry)) {
       clearTimer(config.root);
       render();
@@ -587,8 +595,8 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.start', () => start());
   reg('hourlog.startAgo', async () => {
     const v = await vscode.window.showInputBox({
-      prompt: '¿Hace cuántos minutos empezaste?',
-      validateInput: (x) => (/^\d+$/.test(x) && +x <= 1440 ? undefined : 'Entero entre 0 y 1440'),
+      prompt: 'How many minutes ago did you start?',
+      validateInput: (x) => (/^\d+$/.test(x) && +x <= 1440 ? undefined : 'Whole number between 0 and 1440'),
     });
     if (v !== undefined) await start(Number(v));
   });
@@ -596,7 +604,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.toggle', () => (state() ? stop() : start()));
   reg('hourlog.cancel', async () => {
     if (!state()) return;
-    const ok = await vscode.window.showWarningMessage('¿Descartar el cronómetro sin registrar?', { modal: true }, 'Descartar');
+    const ok = await vscode.window.showWarningMessage('Discard the timer without recording?', { modal: true }, 'Discard');
     const config = getConfig();
     if (ok && config) {
       clearTimer(config.root);
@@ -606,7 +614,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.addManual', async () => {
     const config = getConfig();
     if (!config) return;
-    const entry = await askEntry(config, { fecha: dateOf(new Date()), minutos: 30, inicio: '', fin: '' }, { askDate: true });
+    const entry = await askEntry(config, { date: dateOf(new Date()), minutes: 30, start: '', end: '' }, { askDate: true });
     if (entry) save(config, entry);
   });
   const withConfig = (fn: (config: Config) => unknown) => async () => {
@@ -621,29 +629,29 @@ export function activate(ctx: vscode.ExtensionContext) {
     await setPerson(config);
     refreshPanels();
   }));
-  reg('hourlog.confirm', () => reviewProposals('confirmar'));
-  reg('hourlog.reject', () => reviewProposals('rechazar'));
+  reg('hourlog.confirm', () => reviewProposals('confirm'));
+  reg('hourlog.reject', () => reviewProposals('reject'));
   reg('hourlog.refresh', () => refreshPanels());
   reg('hourlog.toggleStatsScope', async () => {
     await ctx.workspaceState.update(SCOPE_KEY, statsScope() === 'mine' ? 'team' : 'mine');
     refreshPanels();
   });
-  const one = (action: 'confirmar' | 'rechazar') => (n?: Node) => {
+  const one = (action: 'confirm' | 'reject') => (n?: Node) => {
     const config = getConfig();
     if (config && n?.entry) applyProposals(config, [n.entry], action);
   };
-  reg('hourlog.confirmOne', one('confirmar'));
-  reg('hourlog.rejectOne', one('rechazar'));
+  reg('hourlog.confirmOne', one('confirm'));
+  reg('hourlog.rejectOne', one('reject'));
 
-  // Aplica un cambio a una entrada del panel (editarla o, con null, borrarla).
+  // Applies a change to an entry of the panel (edit it or, with null, delete it).
   const changeEntry = (config: Config, n: Node, next: Entry | null, done: string) => {
     if (!n.entry || n.index === undefined) return;
-    const fresh = getConfig(true) ?? config; // la categoría puede haberse creado al editar
+    const fresh = getConfig(true) ?? config; // the category may have been created while editing
     try {
       if (updateEntryAt(fresh.file, fresh.categories, n.index, n.entry, next)) {
-        vscode.window.showInformationMessage(`Hourlog: entrada «${n.entry.titulo}» ${done}.`);
+        vscode.window.showInformationMessage(`Hourlog: entry “${n.entry.title}” ${done}.`);
       } else {
-        vscode.window.showWarningMessage('Hourlog: el archivo cambió y la entrada ya no está donde estaba. No se ha modificado nada; inténtalo de nuevo.');
+        vscode.window.showWarningMessage('Hourlog: the file changed and the entry is no longer where it was. Nothing was modified; try again.');
       }
     } catch (e) {
       vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
@@ -656,24 +664,24 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!config || !n || !old) return;
     const edited = await askEntry(config, old, { askDate: true, initial: old });
     if (!edited) return;
-    changeEntry(config, n, { ...edited, estado: old.estado }, 'actualizada'); // una propuesta sigue siendo propuesta
+    changeEntry(config, n, { ...edited, status: old.status }, 'updated'); // a proposal stays a proposal
   });
   reg('hourlog.deleteEntry', async (n?: Node) => {
     const config = getConfig();
     const old = n?.entry;
     if (!config || !n || !old) return;
     const ok = await vscode.window.showWarningMessage(
-      `¿Eliminar la entrada «${old.titulo}»?`,
-      { modal: true, detail: `${old.minutos} min · ${old.fecha}. No se puede deshacer.` },
-      'Eliminar',
+      `Delete the entry “${old.title}”?`,
+      { modal: true, detail: `${old.minutes} min · ${old.date}. This cannot be undone.` },
+      'Delete',
     );
-    if (ok) changeEntry(config, n, null, 'eliminada');
+    if (ok) changeEntry(config, n, null, 'deleted');
   });
   reg('hourlog.openCsv', async () => {
     const config = getConfig();
     if (!config) return;
     if (!fs.existsSync(config.file)) {
-      return vscode.window.showInformationMessage('Hourlog: todavía no hay CSV; se crea al registrar la primera entrada.');
+      return vscode.window.showInformationMessage('Hourlog: there is no CSV yet; it is created when the first entry is recorded.');
     }
     await vscode.window.showTextDocument(vscode.Uri.file(config.file));
   });
@@ -689,17 +697,17 @@ export function activate(ctx: vscode.ExtensionContext) {
       byPerson[path.basename(f, '.csv')] = entries;
       problems.push(...errors.map((e) => `${f}: ${e}`));
     }
-    if (!files.length) return vscode.window.showInformationMessage('Hourlog: no hay CSV de horas todavía.');
+    if (!files.length) return vscode.window.showInformationMessage('Hourlog: there are no hours CSVs yet.');
     let content = buildReport(byPerson);
-    if (problems.length) content += `\n## Filas ignoradas por errores\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`;
-    // Nombre único con la hora: nunca se sobrescribe un informe anterior.
+    if (problems.length) content += `\n## Rows ignored because of errors\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`;
+    // Unique name with the time: a previous report is never overwritten.
     const now = new Date();
     const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const reportFile = path.join(config.reportsDir, `informe-${dateOf(now)}-${stamp}.md`);
+    const reportFile = path.join(config.reportsDir, `report-${dateOf(now)}-${stamp}.md`);
     fs.mkdirSync(config.reportsDir, { recursive: true });
     fs.writeFileSync(reportFile, content, 'utf8');
     await vscode.window.showTextDocument(vscode.Uri.file(reportFile));
-    vscode.window.showInformationMessage(`Hourlog: informe guardado en ${path.relative(config.root, reportFile)}`);
+    vscode.window.showInformationMessage(`Hourlog: report saved to ${path.relative(config.root, reportFile)}`);
   });
   reg('hourlog.setupAgents', () => setupAgents(ctx));
 

@@ -1,75 +1,78 @@
 # Hourlog: AI-Assisted Time Tracking
 
-Registra tus horas, y las de tus agentes de IA, en un CSV por persona dentro de tu proyecto. Sin cuentas ni servicios externos.
+Track your hours, and your AI agents' hours, in one CSV per person inside your project. No accounts, no external services.
 
-- **Cronómetro** en la barra de estado. Sobrevive a cerrar y reabrir el editor (se guarda en `.hourlog/timer.json`).
-- **Entrada manual** con los campos: fecha, título, descripción, referencia, categoría, con agente y minutos. La fecha se pregunta, así que puedes registrar días anteriores.
-- **Panel lateral** con tres secciones: *Horas* (acciones y propuestas pendientes), *Últimas entradas* (las 15 más recientes) y *Estadísticas* (hoy, semana, mes, total, % con agente, por categoría y por referencia). Un interruptor en esa sección cambia entre **solo yo** y **equipo** (suma los CSV de todas las personas de la carpeta y añade el desglose por persona).
-- **Agentes de IA**: registran con un pequeño CLI y sus entradas quedan como `propuesta`. Tú las confirmas o rechazas desde el editor; solo las confirmadas cuentan en el informe.
-- **Informe en Markdown** por persona, categoría y referencia.
+- **Timer** in the status bar. It survives closing and reopening the editor (it is stored in `.hourlog/timer.json`).
+- **Manual entry** with these fields: date, title, description, reference, category, with agent and minutes. The date is asked for, so you can record previous days.
+- **Side panel** with three sections: *Hours* (actions and pending proposals), *Recent entries* (the 15 most recent) and *Statistics* (today, week, month, total, % with agent, by category and by reference). A toggle in that section switches between **just me** and **team** (it adds up the CSVs of everyone in the folder and adds a breakdown per person).
+- **AI agents**: they record with a small CLI and their entries are saved as `proposed`. You confirm or reject them from the editor; only the confirmed ones count in the report.
+- **Markdown report** by person, category and reference.
 
-## Uso
+## Usage
 
-Comandos (paleta `Ctrl+Shift+P`, escribe «Hourlog»):
+Commands (palette `Ctrl+Shift+P`, type "Hourlog"):
 
-| Comando | Qué hace |
+| Command | What it does |
 | --- | --- |
-| Iniciar / parar cronómetro | También con un clic en la barra de estado |
-| Iniciar cronómetro con retraso | «Empecé hace X minutos» |
-| Añadir entrada manual | Sin cronómetro; pregunta la fecha |
-| Añadir categoría | También desde el selector de categoría («Nueva categoría…»). Se guarda en `.hourlog.json` y se actualiza el bloque de `AGENTS.md` y `CLAUDE.md` si ya lo tienen |
-| Gestionar categorías | Menú para añadir, renombrar o eliminar (también como comandos sueltos). Renombrar actualiza las entradas existentes en todos los CSV. Eliminar obliga a mover las entradas que la usan a otra categoría, para que no queden filas inválidas; siempre debe quedar al menos una |
-| Confirmar / Rechazar propuestas de agentes | Revisa lo que han registrado los agentes |
-| Editar / Eliminar entrada | Iconos en *Últimas entradas* y clic derecho en las propuestas. Editar repite el formulario con los valores actuales (incluida la fecha); una propuesta sigue siendo propuesta. Solo se pueden tocar desde el panel las 15 más recientes; para las demás, abre el CSV |
-| Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` (nombre único, no sobrescribe informes anteriores) |
-| Fijar mi nombre | Guarda tu nombre en `.hourlog.local.json` (no se sube a Git); con él se llama tu CSV. También está en el panel, en «Persona: …». Si cambia, ofrece renombrar tu CSV actual |
-| Configurar para agentes de IA | Crea `.hourlog.json` (solo categorías), `.hourlog/hourlog.js` y pregunta dónde escribir el bloque de instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Si el archivo existe, solo añade o actualiza el bloque y no toca el resto |
-| Descartar cronómetro | Sin registrar nada, con confirmación. También en el panel y al pulsar «Parar» |
+| Start / stop timer | Also with a click on the status bar |
+| Start timer with an offset | "I started X minutes ago" |
+| Add manual entry | Without the timer; it asks for the date |
+| Add category | Also from the category picker ("New category…"). It is saved in `.hourlog.json`, and the block in `AGENTS.md` and `CLAUDE.md` is updated if they already have it |
+| Manage categories | Menu to add, rename or delete (also available as separate commands). Renaming updates the existing entries in all the CSVs. Deleting makes you move the entries that use the category to another one, so no invalid rows are left; at least one category must always remain |
+| Confirm / Reject agent proposals | Review what the agents have recorded |
+| Edit / Delete entry | Icons in *Recent entries* and right-click on proposals. Editing repeats the form with the current values (including the date); a proposal stays a proposal. From the panel you can only touch the 15 most recent ones; for the others, open the CSV |
+| Generate report (Markdown) | Adds up all the CSVs in `hourlog/entries/` and saves it to `hourlog/reports/report-YYYY-MM-DD-HHMMSS.md` (unique name, it never overwrites a previous report) |
+| Set my name | Saves your name in `.hourlog.local.json` (not committed to Git); your CSV is named after it. Also in the panel, under "Person: …". If it changes, it offers to rename your current CSV |
+| Set up for AI agents | Creates `.hourlog.json` (categories only) and `.hourlog/hourlog.js`, and asks where to write the instruction block: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, which does not read `AGENTS.md`) or both. If the file exists, it only adds or updates the block and leaves the rest alone |
+| Discard timer | Without recording anything, with confirmation. Also in the panel and when you press "Stop" |
+| Statistics: switch between just me and the team | The same toggle as in the *Statistics* section |
 
-## El CSV
+## The CSV
 
-Un archivo por persona (por defecto `hourlog/entries/<persona>.csv`), separado por comas, UTF-8, formato RFC 4180.
+One file per person (by default `hourlog/entries/<person>.csv`), comma-separated, UTF-8, RFC 4180 format.
 
-`fecha, minutos, inicio, fin, titulo, descripcion, referencia, categoria, con_agente, estado`
+`date, minutes, start, end, title, description, reference, category, with_agent, status`
 
-- `fecha` AAAA-MM-DD; `inicio`/`fin` HH:MM (opcionales); `con_agente` `si`/`no`; `estado` `propuesta`/`confirmada`.
-- La extensión solo añade filas al final; únicamente reescribe el archivo al confirmar o rechazar.
+- `date` YYYY-MM-DD; `start`/`end` HH:MM (optional); `with_agent` `yes`/`no`; `status` `proposed`/`confirmed`.
+- The extension only appends rows at the end; it only rewrites the file when you confirm, reject, edit or delete an entry, or rename or delete a category.
 
-**Excel en español** espera `;` y con doble clic mete todo en una columna. Ábrelo con *Datos → Desde texto/CSV*. Google Sheets, LibreOffice y GitHub lo leen directamente.
+**Excel in some locales** expects `;` and, on double click, puts everything in one column. Open it with *Data → From Text/CSV*. Google Sheets, LibreOffice and GitHub read it directly.
 
-## Configuración
+## Configuration
 
-Hay dos archivos en la raíz del proyecto:
+There are two files at the root of the project:
 
-- **`.hourlog.json`** es compartido y se sube a Git. Solo lleva las `categories`, para que todo el equipo use la misma lista. Lo crea «Configurar para agentes de IA».
-- **`.hourlog.local.json`** es personal y **no se sube** (se añade solo al `.gitignore`). Lleva tu `person`, que da nombre a tu CSV, y opcionalmente `file`. Lo crea «Fijar mi nombre» y lo leen tanto la extensión como la CLI de los agentes, así que ambas escriben siempre en el mismo CSV. Sin él, el nombre sale de `git config user.name` o del usuario del sistema, y el panel avisa.
+- **`.hourlog.json`** is shared and committed to Git. It only holds the `categories`, so the whole team uses the same list. "Set up for AI agents" creates it.
+- **`.hourlog.local.json`** is personal and **not committed** (it is added to `.gitignore` automatically). It holds your `person`, which names your CSV, and optionally `file`. "Set my name" creates it, and both the extension and the agents' CLI read it, so both always write to the same CSV. Without it, the name comes from `git config user.name` or the system user, and the panel warns you.
 
-Los ajustes `hourlog.file` y `hourlog.categories` también existen, pero la CLI de los agentes no los lee. Categorías por defecto: código, documentación, reunión, revisión, presentación, otra.
+The settings `hourlog.file` and `hourlog.categories` also exist, but the agents' CLI does not read them. Default categories: code, documentation, meeting, review, presentation, other.
 
-**Qué subir a Git:** los CSV de `hourlog/entries/`, `.hourlog.json`, `.hourlog/hourlog.js` y `AGENTS.md` o `CLAUDE.md`. **No** `.hourlog/timer.json` (el cronómetro en marcha) ni `.hourlog.local.json`; la extensión los añade al `.gitignore`. En GitLab o cualquier otro alojamiento es igual, porque `.gitignore` es de Git.
+**What to commit to Git:** the CSVs in `hourlog/entries/`, `.hourlog.json`, `.hourlog/hourlog.js` and `AGENTS.md` or `CLAUDE.md`. **Not** `.hourlog/timer.json` (the running timer) or `.hourlog.local.json`; the extension adds them to `.gitignore`. On GitLab or any other host it is the same, because `.gitignore` is a Git feature.
 
-## CLI para agentes
+## CLI for agents
 
 ```
-node .hourlog/hourlog.js stop --titulo "..." --descripcion "..." --categoria código --referencia B6
-node .hourlog/hourlog.js add --titulo "..." --descripcion "..." --minutos 45 --categoria código
+node .hourlog/hourlog.js status
+node .hourlog/hourlog.js start --ago 10
+node .hourlog/hourlog.js stop --title "..." --description "..." --category code --reference B6
+node .hourlog/hourlog.js add --title "..." --description "..." --minutes 45 --category code
 node .hourlog/hourlog.js validate
 ```
 
-**Flujo recomendado**: inicias el cronómetro en VS Code; al terminar le pides al agente «cierra la sesión» y él ejecuta `stop`. Los minutos, la fecha y las horas de inicio y fin salen del cronómetro, y el agente solo aporta título, descripción y categoría. Si no hay cronómetro en marcha, `stop` falla con un error claro y no escribe nada; si los datos no son válidos, el cronómetro sigue en marcha para repetir el comando. También puedes pulsar «Parar» en VS Code y elegir «Que lo rellene el agente»: copia la instrucción al portapapeles.
+**Recommended flow**: you start the timer in VS Code; when you finish you ask the agent to "close the session" and it runs `stop`. The minutes, date, and start and end times come from the timer, and the agent only provides the title, description and category. If no timer is running, `stop` fails with a clear error and writes nothing; if the data is not valid, the timer keeps running so you can repeat the command. You can also press "Stop" in VS Code and choose "Let the agent fill it in": it copies the instruction to the clipboard.
 
-`add` registra una estimación sin cronómetro. Añade `.hourlog/timer.json` a tu `.gitignore`, porque es un estado local.
+`status` reports whether a timer is running and since when, without changing anything. `start` starts it (`--ago N` starts it N minutes ago) and **fails if one is already running**, so it is never restarted by accident; the agent should only use it if you ask. `add` records an estimate without a timer.
 
-El CLI siempre crea `con_agente=si` y `estado=propuesta`, y valida los datos antes de escribir.
+The CLI always creates `with_agent=yes` and `status=proposed`, and validates the data before writing. Mistakes on the command line (an unknown option, a missing value) are explained in plain words; run `hourlog --help` to see everything.
 
-## Desarrollo
+## Development
 
 ```
 npm install
 npm run typecheck && npm test
-npm run build      # genera dist/
-npm run package    # genera el .vsix
+npm run build      # generates dist/
+npm run package    # generates the .vsix
 ```
 
-Requiere Node 22.18 o superior (los tests ejecutan TypeScript directamente).
-Antes de publicar: cambiar `publisher` en `package.json` y decidir la licencia.
+Requires Node 22.18 or later (the tests run TypeScript directly).
+Before publishing: change `publisher` in `package.json` and decide on a license.

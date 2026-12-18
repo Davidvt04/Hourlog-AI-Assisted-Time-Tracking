@@ -1,98 +1,127 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { formatRow, parseCsv } from '../src/core/csv.ts';
 import { loadConfig, updateLocalConfig, updateStoredConfig } from '../src/core/config.ts';
+import { formatRow, parseCsv } from '../src/core/csv.ts';
+import {
+  appendEntry,
+  DEFAULT_CATEGORIES,
+  isValidDate,
+  listCsvFiles,
+  readEntries,
+  reassignCategory,
+  updateEntries,
+  updateEntryAt,
+  type Entry,
+} from '../src/core/entries.ts';
 import { ensureGitignore } from '../src/core/gitignore.ts';
-import { appendEntry, DEFAULT_CATEGORIES, isValidDate, listCsvFiles, readEntries, reassignCategory, updateEntries, updateEntryAt, type Entry } from '../src/core/entries.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
 import { buildStats, buildTeamStats } from '../src/core/stats.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
-import { spawnSync } from 'node:child_process';
 
 const cats = DEFAULT_CATEGORIES;
 const entry = (o: Partial<Entry> = {}): Entry => ({
-  fecha: '2026-12-18',
-  minutos: 30,
-  inicio: '',
-  fin: '',
-  titulo: 'Tarea',
-  descripcion: 'Hice algo',
-  referencia: '',
-  categoria: 'código',
-  con_agente: 'no',
-  estado: 'confirmada',
+  date: '2026-12-18',
+  minutes: 30,
+  start: '',
+  end: '',
+  title: 'Task',
+  description: 'Did something',
+  reference: '',
+  category: 'code',
+  with_agent: 'no',
+  status: 'confirmed',
   ...o,
 });
-const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-')), 'horas', 'david.csv');
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+const tmpFile = () => path.join(tmpDir(), 'hours', 'david.csv');
+const cli = (cwd: string, ...args: string[]) =>
+  spawnSync(process.execPath, [path.resolve('src/cli/cli.ts'), ...args], { cwd, encoding: 'utf8' });
 
-test('csv: ida y vuelta con comas, comillas y saltos de línea', () => {
-  const fields = ['a,b', 'dice "hola"', 'línea1\nlínea2', ' espacios ', ''];
+test('csv: round trip with commas, quotes and line breaks', () => {
+  const fields = ['a,b', 'says "hello"', 'line1\nline2', ' spaces ', ''];
   assert.deepEqual(parseCsv(formatRow(fields) + '\n'), [fields]);
 });
 
-test('csv: acepta BOM y CRLF', () => {
+test('csv: accepts BOM and CRLF', () => {
   assert.deepEqual(parseCsv('\uFEFFa,b\r\nc,d\r\n'), [['a', 'b'], ['c', 'd']]);
 });
 
-test('append crea el archivo con cabecera y añade al final', () => {
+test('append creates the file with a header and adds at the end', () => {
   const f = tmpFile();
-  appendEntry(f, entry({ titulo: 'Uno' }), cats);
-  appendEntry(f, entry({ titulo: 'Dos, con coma' }), cats);
+  appendEntry(f, entry({ title: 'One' }), cats);
+  appendEntry(f, entry({ title: 'Two, with comma' }), cats);
   const { entries, errors } = readEntries(f, cats);
   assert.deepEqual(errors, []);
-  assert.deepEqual(entries.map((e) => e.titulo), ['Uno', 'Dos, con coma']);
+  assert.deepEqual(entries.map((e) => e.title), ['One', 'Two, with comma']);
+  assert.match(fs.readFileSync(f, 'utf8'), /^date,minutes,start,end,title,description,reference,category,with_agent,status\n/);
 });
 
-test('append normaliza la categoría sin tildes y rechaza datos inválidos', () => {
+test('append normalizes the category (accents, case) and rejects invalid data', () => {
   const f = tmpFile();
-  assert.equal(appendEntry(f, entry({ categoria: 'CODIGO' }), cats).categoria, 'código');
-  assert.throws(() => appendEntry(f, entry({ minutos: 0 }), cats), /minutos/);
-  assert.throws(() => appendEntry(f, entry({ categoria: 'inventada' }), cats), /categoria/);
-  assert.throws(() => appendEntry(f, entry({ fecha: '18/12/2026' }), cats), /fecha/);
-  assert.equal(readEntries(f, cats).entries.length, 1);
+  assert.equal(appendEntry(f, entry({ category: 'CODE' }), cats).category, 'code');
+  assert.equal(appendEntry(f, entry({ category: ' Diseno ' }), ['diseño']).category, 'diseño'); // accents are ignored when matching
 });
 
-test('append no toca un archivo que no tiene la cabecera de Hourlog', () => {
+test('append rejects invalid data and writes nothing', () => {
+  const f = tmpFile();
+  assert.throws(() => appendEntry(f, entry({ minutes: 0 }), cats), /minutes/);
+  assert.throws(() => appendEntry(f, entry({ category: 'made-up' }), cats), /category/);
+  assert.throws(() => appendEntry(f, entry({ date: '18/12/2026' }), cats), /date/);
+  assert.equal(fs.existsSync(f), false);
+});
+
+test('append does not touch a file that lacks the Hourlog header', () => {
   const f = tmpFile();
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, 'otra,cosa\n1,2\n');
-  assert.throws(() => appendEntry(f, entry(), cats), /cabecera/);
-  assert.equal(fs.readFileSync(f, 'utf8'), 'otra,cosa\n1,2\n');
+  fs.writeFileSync(f, 'other,thing\n1,2\n');
+  assert.throws(() => appendEntry(f, entry(), cats), /header/);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'other,thing\n1,2\n');
 });
 
-test('append añade salto de línea si el archivo no terminaba en uno', () => {
+test('append adds a line break if the file did not end with one', () => {
   const f = tmpFile();
-  appendEntry(f, entry({ titulo: 'Uno' }), cats);
+  appendEntry(f, entry({ title: 'One' }), cats);
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').trimEnd());
-  appendEntry(f, entry({ titulo: 'Dos' }), cats);
+  appendEntry(f, entry({ title: 'Two' }), cats);
   assert.equal(readEntries(f, cats).entries.length, 2);
 });
 
-test('readEntries informa de filas inválidas con su número', () => {
+test('readEntries reports invalid rows with their number', () => {
   const f = tmpFile();
   appendEntry(f, entry(), cats);
-  fs.appendFileSync(f, '2026-12-18,abc,,,x,y,,código,no,confirmada\n');
+  fs.appendFileSync(f, '2026-12-18,abc,,,x,y,,code,no,confirmed\n');
   const { entries, errors } = readEntries(f, cats);
   assert.equal(entries.length, 1);
-  assert.match(errors[0], /fila 3.*minutos/);
+  assert.match(errors[0], /row 3.*minutes/);
 });
 
-test('updateEntries confirma, elimina y se niega con filas inválidas', () => {
+test('readEntries does not accept the old Spanish values', () => {
   const f = tmpFile();
-  appendEntry(f, entry({ titulo: 'A', estado: 'propuesta', con_agente: 'si' }), cats);
-  appendEntry(f, entry({ titulo: 'B', estado: 'propuesta', con_agente: 'si' }), cats);
-  updateEntries(f, cats, (e) => (e.titulo === 'A' ? { ...e, estado: 'confirmada' } : null));
-  const { entries } = readEntries(f, cats);
-  assert.deepEqual(entries.map((e) => [e.titulo, e.estado]), [['A', 'confirmada']]);
-
-  fs.appendFileSync(f, 'basura\n');
-  assert.throws(() => updateEntries(f, cats, () => null), /errores/);
+  appendEntry(f, entry(), cats);
+  fs.appendFileSync(f, '2026-12-18,5,,,x,y,,code,si,confirmada\n');
+  const { entries, errors } = readEntries(f, cats);
+  assert.equal(entries.length, 1);
+  assert.match(errors[0], /with_agent must be yes or no/);
+  assert.match(errors[0], /status must be proposed or confirmed/);
 });
 
-test('config: .hourlog.json se busca hacia arriba y los overrides ganan', () => {
+test('updateEntries confirms, deletes and refuses to work with invalid rows', () => {
+  const f = tmpFile();
+  appendEntry(f, entry({ title: 'A', status: 'proposed', with_agent: 'yes' }), cats);
+  appendEntry(f, entry({ title: 'B', status: 'proposed', with_agent: 'yes' }), cats);
+  updateEntries(f, cats, (e) => (e.title === 'A' ? { ...e, status: 'confirmed' } : null));
+  const { entries } = readEntries(f, cats);
+  assert.deepEqual(entries.map((e) => [e.title, e.status]), [['A', 'confirmed']]);
+
+  fs.appendFileSync(f, 'garbage\n');
+  assert.throws(() => updateEntries(f, cats, () => null), /errors/);
+});
+
+test('config: .hourlog.json is searched upwards and overrides win', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-cfg-'));
   fs.writeFileSync(path.join(root, '.hourlog.json'), JSON.stringify({ person: 'Ana López', categories: ['x', 'y'] }));
   const sub = path.join(root, 'a', 'b');
@@ -105,76 +134,74 @@ test('config: .hourlog.json se busca hacia arriba y los overrides ganan', () => 
   assert.equal(loadConfig(sub, { person: 'Bob' }).file, path.join(root, 'hourlog', 'entries', 'bob.csv'));
 });
 
-test('informe: solo cuenta las confirmadas', () => {
+test('report: only counts the confirmed entries', () => {
   const md = buildReport({
     david: [
-      entry({ minutos: 90, referencia: 'B1' }),
-      entry({ minutos: 60, estado: 'propuesta', con_agente: 'si' }),
+      entry({ minutes: 90, reference: 'B1' }),
+      entry({ minutes: 60, status: 'proposed', with_agent: 'yes' }),
     ],
   });
-  assert.match(md, /Total confirmado: \*\*1 h 30 min/);
-  assert.match(md, /1 entrada\(s\) en estado «propuesta»/);
+  assert.match(md, /Total confirmed: \*\*1 h 30 min/);
+  assert.match(md, /1 entry\(ies\) with status "proposed"/);
   assert.match(md, /\| B1 \|/);
 });
 
-test('timer: escribir, leer y borrar; sin archivo o con basura no hay cronómetro', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+test('timer: write, read and delete; no file or garbage means no timer', () => {
+  const root = tmpDir();
   assert.equal(readTimer(root), undefined);
   writeTimer(root, { start: 1000 });
   assert.deepEqual(readTimer(root), { start: 1000 });
   clearTimer(root);
   assert.equal(readTimer(root), undefined);
   fs.mkdirSync(path.join(root, '.hourlog'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.hourlog', 'timer.json'), 'no es json');
+  fs.writeFileSync(path.join(root, '.hourlog', 'timer.json'), 'not json');
   assert.equal(readTimer(root), undefined);
-  clearTimer(root); // borrar algo que no existe no falla
+  clearTimer(root); // deleting something that does not exist does not fail
 });
 
-test('timer: elapsedFields calcula minutos, fecha y horas; mínimo 1 minuto', () => {
+test('timer: elapsedFields computes minutes, date and times; at least 1 minute', () => {
   const start = new Date(2026, 11, 18, 9, 30).getTime();
   assert.deepEqual(elapsedFields(start, new Date(2026, 11, 18, 11, 15).getTime()), {
-    fecha: '2026-12-18',
-    inicio: '09:30',
-    fin: '11:15',
-    minutos: 105,
+    date: '2026-12-18',
+    start: '09:30',
+    end: '11:15',
+    minutes: 105,
   });
-  assert.equal(elapsedFields(start, start).minutos, 1);
+  assert.equal(elapsedFields(start, start).minutes, 1);
 });
 
-const cli = (cwd: string, ...args: string[]) =>
-  spawnSync(process.execPath, [path.resolve('src/cli/cli.ts'), ...args], { cwd, encoding: 'utf8' });
-
-test('cli stop: sin cronómetro falla con error claro y no escribe nada', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
-  const r = cli(root, 'stop', '--titulo', 'T', '--descripcion', 'D', '--person', 'ana');
+test('cli stop: without a timer it fails with a clear error and writes nothing', () => {
+  const root = tmpDir();
+  const r = cli(root, 'stop', '--title', 'T', '--description', 'D', '--person', 'ana');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /no hay un cronómetro en marcha/);
+  assert.match(r.stderr, /no timer is running/);
   assert.equal(fs.existsSync(path.join(root, 'hourlog')), false);
 });
 
-test('cli stop: registra propuesta con minutos del cronómetro y lo borra', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+test('cli stop: records a proposal with the timer minutes and deletes the timer', () => {
+  const root = tmpDir();
   writeTimer(root, { start: Date.now() - 45 * 60000 });
-  const r = cli(root, 'stop', '--titulo', 'T', '--descripcion', 'D', '--categoria', 'codigo', '--person', 'ana');
+  const r = cli(root, 'stop', '--title', 'T', '--description', 'D', '--category', 'CODE', '--person', 'ana');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readTimer(root), undefined);
   const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), cats);
   assert.equal(entries.length, 1);
-  assert.equal(entries[0].minutos, 45);
-  assert.equal(entries[0].estado, 'propuesta');
-  assert.equal(entries[0].con_agente, 'si');
+  assert.equal(entries[0].minutes, 45);
+  assert.equal(entries[0].status, 'proposed');
+  assert.equal(entries[0].with_agent, 'yes');
 });
 
-test('cli stop: datos inválidos dejan el cronómetro en marcha', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+test('cli stop: invalid data leaves the timer running', () => {
+  const root = tmpDir();
   writeTimer(root, { start: Date.now() - 10 * 60000 });
-  const r = cli(root, 'stop', '--descripcion', 'D', '--person', 'ana'); // falta el título
+  const r = cli(root, 'stop', '--description', 'D', '--person', 'ana'); // the title is missing
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /titulo/);
+  assert.match(r.stderr, /title is empty/);
+  assert.match(r.stderr, /timer is still running/);
   assert.notEqual(readTimer(root), undefined);
 });
 
-test('isValidDate: rechaza fechas que no existen en el calendario', () => {
+test('isValidDate: rejects dates that do not exist in the calendar', () => {
   assert.equal(isValidDate('2026-12-18'), true);
   assert.equal(isValidDate('2028-02-29'), true);
   assert.equal(isValidDate('2026-02-29'), false);
@@ -184,20 +211,20 @@ test('isValidDate: rechaza fechas que no existen en el calendario', () => {
   assert.equal(isValidDate(''), false);
 });
 
-test('formatShort: minutos u horas con minutos', () => {
+test('formatShort: minutes, or hours with minutes', () => {
   assert.equal(formatShort(45), '45 min');
   assert.equal(formatShort(60), '1 h 00 min');
   assert.equal(formatShort(125), '2 h 05 min');
 });
 
-test('stats: hoy, semana (lunes a domingo), mes, total; las propuestas no cuentan', () => {
-  const now = new Date(2026, 11, 18, 12, 0); // viernes 18 de diciembre de 2026
+test('stats: today, week (Monday to Sunday), month, total; proposals do not count', () => {
+  const now = new Date(2026, 11, 18, 12, 0); // Friday 18 December 2026
   const es = [
-    entry({ fecha: '2026-12-18', minutos: 60, categoria: 'código', referencia: 'B6', con_agente: 'si' }),
-    entry({ fecha: '2026-12-14', minutos: 30, categoria: 'reunión' }), // lunes de esta semana
-    entry({ fecha: '2026-12-13', minutos: 20, categoria: 'código' }), // domingo anterior: fuera de la semana
-    entry({ fecha: '2026-11-30', minutos: 10, categoria: 'código' }), // otro mes
-    entry({ fecha: '2026-12-18', minutos: 999, estado: 'propuesta' }),
+    entry({ date: '2026-12-18', minutes: 60, category: 'code', reference: 'B6', with_agent: 'yes' }),
+    entry({ date: '2026-12-14', minutes: 30, category: 'meeting' }), // Monday of this week
+    entry({ date: '2026-12-13', minutes: 20, category: 'code' }), // previous Sunday: outside the week
+    entry({ date: '2026-11-30', minutes: 10, category: 'code' }), // another month
+    entry({ date: '2026-12-18', minutes: 999, status: 'proposed' }),
   ];
   const st = buildStats(es, now);
   assert.equal(st.today, 60);
@@ -206,115 +233,115 @@ test('stats: hoy, semana (lunes a domingo), mes, total; las propuestas no cuenta
   assert.equal(st.total, 120);
   assert.equal(st.withAgent, 60);
   assert.equal(st.pending, 1);
-  assert.deepEqual(st.byCategory, [['código', 90], ['reunión', 30]]);
-  assert.deepEqual(Object.fromEntries(st.byReference), { B6: 60, '(sin referencia)': 60 });
+  assert.deepEqual(st.byCategory, [['code', 90], ['meeting', 30]]);
+  assert.deepEqual(Object.fromEntries(st.byReference), { B6: 60, '(no reference)': 60 });
 });
 
-test('stats: un domingo la semana empieza el lunes anterior', () => {
+test('stats: on a Sunday the week starts the previous Monday', () => {
   const sunday = new Date(2026, 11, 20, 9, 0);
-  const st = buildStats([entry({ fecha: '2026-12-14', minutos: 5 }), entry({ fecha: '2026-12-13', minutos: 7 })], sunday);
+  const st = buildStats([entry({ date: '2026-12-14', minutes: 5 }), entry({ date: '2026-12-13', minutes: 7 })], sunday);
   assert.equal(st.week, 5);
 });
 
-test('updateStoredConfig: cambia solo las categorías y conserva el resto', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+test('updateStoredConfig: changes only the categories and keeps the rest', () => {
+  const root = tmpDir();
   fs.writeFileSync(path.join(root, '.hourlog.json'), JSON.stringify({ person: 'Ana', file: 'x/ana.csv' }));
-  updateStoredConfig(root, { categories: [...cats, 'diseño'] });
+  updateStoredConfig(root, { categories: [...cats, 'design'] });
   const config = loadConfig(root);
   assert.equal(config.person, 'Ana');
-  assert.deepEqual(config.categories, [...cats, 'diseño']);
-  // sin archivo previo lo crea
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  assert.deepEqual(config.categories, [...cats, 'design']);
+  // without a previous file it creates one
+  const empty = tmpDir();
   updateStoredConfig(empty, { categories: ['a'] });
   assert.deepEqual(loadConfig(empty, { person: 'x' }).categories, ['a']);
 });
 
-test('cli add: acepta una categoría nueva guardada en .hourlog.json', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+test('cli add: accepts a new category saved in .hourlog.json', () => {
+  const root = tmpDir();
   updateStoredConfig(root, { categories: [...cats, 'diseño'] });
-  const r = cli(root, 'add', '--titulo', 'T', '--descripcion', 'D', '--minutos', '5', '--categoria', 'Diseno', '--person', 'ana');
+  const r = cli(root, 'add', '--title', 'T', '--description', 'D', '--minutes', '5', '--category', 'Diseno', '--person', 'ana');
   assert.equal(r.status, 0, r.stderr);
   const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), [...cats, 'diseño']);
-  assert.equal(entries[0].categoria, 'diseño');
+  assert.equal(entries[0].category, 'diseño');
 });
 
-test('reassignCategory: mueve las filas de una categoría a otra y deja el resto', () => {
+test('reassignCategory: moves the rows of one category to another and leaves the rest', () => {
   const file = tmpFile();
-  const cats2 = [...cats, 'diseño'];
-  appendEntry(file, entry({ titulo: 'A', categoria: 'diseño' }), cats2);
-  appendEntry(file, entry({ titulo: 'B', categoria: 'código', estado: 'propuesta' }), cats2);
-  appendEntry(file, entry({ titulo: 'C', categoria: 'diseño' }), cats2);
-  assert.equal(reassignCategory(file, cats2, 'diseño', 'documentación'), 2);
-  const { entries, errors } = readEntries(file, cats); // 'diseño' ya no hace falta
+  const cats2 = [...cats, 'design'];
+  appendEntry(file, entry({ title: 'A', category: 'design' }), cats2);
+  appendEntry(file, entry({ title: 'B', category: 'code', status: 'proposed' }), cats2);
+  appendEntry(file, entry({ title: 'C', category: 'design' }), cats2);
+  assert.equal(reassignCategory(file, cats2, 'design', 'documentation'), 2);
+  const { entries, errors } = readEntries(file, cats); // 'design' is no longer needed
   assert.deepEqual(errors, []);
-  assert.deepEqual(entries.map((e) => e.categoria), ['documentación', 'código', 'documentación']);
-  assert.equal(entries[1].estado, 'propuesta');
-  assert.equal(reassignCategory(path.join(os.tmpdir(), 'no-existe.csv'), cats, 'a', 'b'), 0);
+  assert.deepEqual(entries.map((e) => e.category), ['documentation', 'code', 'documentation']);
+  assert.equal(entries[1].status, 'proposed');
+  assert.equal(reassignCategory(path.join(os.tmpdir(), 'does-not-exist.csv'), cats, 'a', 'b'), 0);
 });
 
-test('updateEntryAt: edita solo la fila de esa posición aunque haya filas idénticas', () => {
+test('updateEntryAt: edits only the row at that position even if there are identical rows', () => {
   const file = tmpFile();
-  for (const t of ['A', 'B', 'B']) appendEntry(file, entry({ titulo: t }), cats);
+  for (const t of ['A', 'B', 'B']) appendEntry(file, entry({ title: t }), cats);
   const before = readEntries(file, cats).entries;
-  assert.equal(updateEntryAt(file, cats, 2, before[2], { ...before[2], titulo: 'Editada', minutos: 99 }), true);
+  assert.equal(updateEntryAt(file, cats, 2, before[2], { ...before[2], title: 'Edited', minutes: 99 }), true);
   const after = readEntries(file, cats).entries;
-  assert.deepEqual(after.map((e) => e.titulo), ['A', 'B', 'Editada']);
-  assert.equal(after[2].minutos, 99);
+  assert.deepEqual(after.map((e) => e.title), ['A', 'B', 'Edited']);
+  assert.equal(after[2].minutes, 99);
 });
 
-test('updateEntryAt: eliminar con null quita solo esa fila y conserva el estado de las demás', () => {
+test('updateEntryAt: deleting with null removes only that row and keeps the others as they were', () => {
   const file = tmpFile();
-  appendEntry(file, entry({ titulo: 'A', estado: 'propuesta' }), cats);
-  appendEntry(file, entry({ titulo: 'B' }), cats);
+  appendEntry(file, entry({ title: 'A', status: 'proposed' }), cats);
+  appendEntry(file, entry({ title: 'B' }), cats);
   const before = readEntries(file, cats).entries;
   assert.equal(updateEntryAt(file, cats, 0, before[0], null), true);
   const after = readEntries(file, cats).entries;
-  assert.deepEqual(after.map((e) => e.titulo), ['B']);
+  assert.deepEqual(after.map((e) => e.title), ['B']);
 });
 
-test('updateEntryAt: si la fila cambió desde que se mostró, no toca nada y devuelve false', () => {
+test('updateEntryAt: if the row changed since it was shown, it touches nothing and returns false', () => {
   const file = tmpFile();
-  appendEntry(file, entry({ titulo: 'A' }), cats);
-  appendEntry(file, entry({ titulo: 'B' }), cats);
-  const shown = readEntries(file, cats).entries; // lo que ve el panel
-  updateEntries(file, cats, (e) => (e.titulo === 'A' ? null : undefined)); // otro proceso borra la fila 0
+  appendEntry(file, entry({ title: 'A' }), cats);
+  appendEntry(file, entry({ title: 'B' }), cats);
+  const shown = readEntries(file, cats).entries; // what the panel shows
+  updateEntries(file, cats, (e) => (e.title === 'A' ? null : undefined)); // another process deletes row 0
   const text = fs.readFileSync(file, 'utf8');
-  assert.equal(updateEntryAt(file, cats, 1, shown[1], null), false); // la posición 1 ya no existe
-  assert.equal(updateEntryAt(file, cats, 0, shown[1], { ...shown[1], titulo: 'X' }), true); // 'B' ahora está en 0
-  assert.equal(updateEntryAt(file, cats, 0, shown[0], null), false); // 'A' ya no está
+  assert.equal(updateEntryAt(file, cats, 1, shown[1], null), false); // position 1 no longer exists
+  assert.equal(updateEntryAt(file, cats, 0, shown[1], { ...shown[1], title: 'X' }), true); // 'B' is now at 0
+  assert.equal(updateEntryAt(file, cats, 0, shown[0], null), false); // 'A' is gone
   assert.notEqual(fs.readFileSync(file, 'utf8'), text);
-  assert.deepEqual(readEntries(file, cats).entries.map((e) => e.titulo), ['X']);
+  assert.deepEqual(readEntries(file, cats).entries.map((e) => e.title), ['X']);
 });
 
-test('updateEntryAt: datos inválidos o archivo con errores lanzan y no modifican el archivo', () => {
+test('updateEntryAt: invalid data or a file with errors throw and leave the file unchanged', () => {
   const file = tmpFile();
-  appendEntry(file, entry({ titulo: 'A' }), cats);
+  appendEntry(file, entry({ title: 'A' }), cats);
   const [a] = readEntries(file, cats).entries;
   const text = fs.readFileSync(file, 'utf8');
-  assert.throws(() => updateEntryAt(file, cats, 0, a, { ...a, fecha: '2026-02-31' }), /fecha/);
-  assert.throws(() => updateEntryAt(file, cats, 0, a, { ...a, titulo: '  ' }), /titulo/);
+  assert.throws(() => updateEntryAt(file, cats, 0, a, { ...a, date: '2026-02-31' }), /date/);
+  assert.throws(() => updateEntryAt(file, cats, 0, a, { ...a, title: '  ' }), /title/);
   assert.equal(fs.readFileSync(file, 'utf8'), text);
-  fs.appendFileSync(file, 'basura,x\n');
-  assert.throws(() => updateEntryAt(file, cats, 0, a, null), /errores/);
+  fs.appendFileSync(file, 'garbage,x\n');
+  assert.throws(() => updateEntryAt(file, cats, 0, a, null), /errors/);
 });
 
-test('updateEntryAt: la edición recorta textos y normaliza la categoría', () => {
+test('updateEntryAt: editing trims the texts and normalizes the category', () => {
   const file = tmpFile();
-  appendEntry(file, entry({ titulo: 'A' }), cats);
+  appendEntry(file, entry({ title: 'A' }), cats);
   const [a] = readEntries(file, cats).entries;
-  updateEntryAt(file, cats, 0, a, { ...a, titulo: '  Nuevo  ', categoria: 'Documentacion' });
+  updateEntryAt(file, cats, 0, a, { ...a, title: '  New  ', category: 'Documentation' });
   const [b] = readEntries(file, cats).entries;
-  assert.equal(b.titulo, 'Nuevo');
-  assert.equal(b.categoria, 'documentación');
+  assert.equal(b.title, 'New');
+  assert.equal(b.category, 'documentation');
 });
 
-test('stats de equipo: suma a todas las personas, ordena por persona e incluye a quien tiene 0', () => {
+test('team stats: adds up all people, sorts by person and includes those with 0', () => {
   const now = new Date(2026, 11, 18, 12, 0);
   const st = buildTeamStats(
     {
-      ana: [entry({ fecha: '2026-12-18', minutos: 60, con_agente: 'si' }), entry({ minutos: 500, estado: 'propuesta' })],
-      luis: [entry({ fecha: '2026-12-17', minutos: 90, categoria: 'reunión' })],
-      eva: [entry({ minutos: 40, estado: 'propuesta' })],
+      ana: [entry({ date: '2026-12-18', minutes: 60, with_agent: 'yes' }), entry({ minutes: 500, status: 'proposed' })],
+      luis: [entry({ date: '2026-12-17', minutes: 90, category: 'meeting' })],
+      eva: [entry({ minutes: 40, status: 'proposed' })],
     },
     now,
   );
@@ -324,31 +351,29 @@ test('stats de equipo: suma a todas las personas, ordena por persona e incluye a
   assert.equal(st.withAgent, 60);
   assert.equal(st.pending, 2);
   assert.deepEqual(st.byPerson, [['luis', 90], ['ana', 60], ['eva', 0]]);
-  assert.deepEqual(st.byCategory, [['código', 60], ['reunión', 90]].sort((a, b) => (b[1] as number) - (a[1] as number)));
+  assert.deepEqual(st.byCategory, [['meeting', 90], ['code', 60]]);
 });
 
-test('stats de equipo: sin personas todo es cero', () => {
+test('team stats: with no people everything is zero', () => {
   const st = buildTeamStats({});
   assert.equal(st.total, 0);
   assert.deepEqual(st.byPerson, []);
 });
 
-test('listCsvFiles: solo los .csv, ordenados; una carpeta que no existe da lista vacía', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
-  for (const f of ['luis.csv', 'ana.csv', 'notas.txt']) fs.writeFileSync(path.join(dir, f), '');
+test('listCsvFiles: only the .csv files, sorted; a folder that does not exist gives an empty list', () => {
+  const dir = tmpDir();
+  for (const f of ['luis.csv', 'ana.csv', 'notes.txt']) fs.writeFileSync(path.join(dir, f), '');
   assert.deepEqual(listCsvFiles(dir).map((f) => path.basename(f)), ['ana.csv', 'luis.csv']);
-  assert.deepEqual(listCsvFiles(path.join(dir, 'no-existe')), []);
+  assert.deepEqual(listCsvFiles(path.join(dir, 'does-not-exist')), []);
 });
 
-const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
-
-test('config: el nombre sale de override > .hourlog.local.json > .hourlog.json > git/sistema', () => {
+test('config: the name comes from override > .hourlog.local.json > .hourlog.json > git/system', () => {
   const root = tmpDir();
   const none = loadConfig(root);
   assert.ok(none.personSource === 'git' || none.personSource === 'system');
 
-  fs.writeFileSync(path.join(root, '.hourlog.json'), JSON.stringify({ person: 'Compartido' }));
-  assert.deepEqual([loadConfig(root).person, loadConfig(root).personSource], ['Compartido', 'shared']);
+  fs.writeFileSync(path.join(root, '.hourlog.json'), JSON.stringify({ person: 'Shared' }));
+  assert.deepEqual([loadConfig(root).person, loadConfig(root).personSource], ['Shared', 'shared']);
 
   updateLocalConfig(root, { person: 'Ana Pérez' });
   const local = loadConfig(root);
@@ -359,7 +384,7 @@ test('config: el nombre sale de override > .hourlog.local.json > .hourlog.json >
   assert.deepEqual([over.person, over.personSource], ['Flag', 'override']);
 });
 
-test('config: basta .hourlog.local.json para fijar la raíz, y las categorías siguen siendo las compartidas', () => {
+test('config: .hourlog.local.json alone is enough to set the root, and categories stay shared', () => {
   const root = tmpDir();
   updateLocalConfig(root, { person: 'Ana' });
   updateStoredConfig(path.join(root), { categories: ['a', 'b'] });
@@ -369,25 +394,25 @@ test('config: basta .hourlog.local.json para fijar la raíz, y las categorías s
   assert.equal(c.root, root);
   assert.equal(c.person, 'Ana');
   assert.deepEqual(c.categories, ['a', 'b']);
-  // las categorías no se leen del archivo local
+  // categories are not read from the local file
   fs.writeFileSync(path.join(root, '.hourlog.local.json'), JSON.stringify({ person: 'Ana', categories: ['zzz'] }));
   assert.deepEqual(loadConfig(root).categories, ['a', 'b']);
 });
 
-test('updateLocalConfig: conserva el resto de claves y rechaza un JSON roto', () => {
+test('updateLocalConfig: keeps the other keys and rejects broken JSON', () => {
   const root = tmpDir();
   updateLocalConfig(root, { person: 'Ana' });
-  updateLocalConfig(root, { file: 'otro/ana.csv' });
+  updateLocalConfig(root, { file: 'other/ana.csv' });
   const c = loadConfig(root);
   assert.equal(c.person, 'Ana');
-  assert.equal(c.file, path.resolve(root, 'otro/ana.csv'));
-  fs.writeFileSync(path.join(root, '.hourlog.local.json'), '{roto');
-  assert.throws(() => updateLocalConfig(root, { person: 'X' }), /JSON válido/);
+  assert.equal(c.file, path.resolve(root, 'other/ana.csv'));
+  fs.writeFileSync(path.join(root, '.hourlog.local.json'), '{broken');
+  assert.throws(() => updateLocalConfig(root, { person: 'X' }), /valid JSON/);
 });
 
-test('ensureGitignore: añade solo lo que falta, conserva el contenido y no duplica', () => {
+test('ensureGitignore: adds only what is missing, keeps the content and does not duplicate', () => {
   const root = tmpDir();
-  assert.deepEqual(ensureGitignore(root), []); // sin Git ni .gitignore no hace nada
+  assert.deepEqual(ensureGitignore(root), []); // without Git or a .gitignore it does nothing
   assert.equal(fs.existsSync(path.join(root, '.gitignore')), false);
 
   fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n.hourlog.local.json');
@@ -395,11 +420,11 @@ test('ensureGitignore: añade solo lo que falta, conserva el contenido y no dupl
   const text = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
   assert.match(text, /^node_modules\/\n\.hourlog\.local\.json\n/);
   assert.equal(text.match(/\.hourlog\.local\.json/g)?.length, 1);
-  assert.deepEqual(ensureGitignore(root), []); // idempotente
+  assert.deepEqual(ensureGitignore(root), []); // idempotent
   assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), text);
 });
 
-test('ensureGitignore: con .git crea el archivo; respeta los saltos CRLF', () => {
+test('ensureGitignore: with .git it creates the file; it respects CRLF line breaks', () => {
   const git = tmpDir();
   fs.mkdirSync(path.join(git, '.git'));
   assert.deepEqual(ensureGitignore(git), ['.hourlog/timer.json', '.hourlog.local.json']);
@@ -411,10 +436,100 @@ test('ensureGitignore: con .git crea el archivo; respeta los saltos CRLF', () =>
   assert.equal(/[^\r]\n/.test(fs.readFileSync(path.join(crlf, '.gitignore'), 'utf8')), false);
 });
 
-test('cli add: usa el nombre de .hourlog.local.json sin depender de Git', () => {
+test('cli add: uses the name in .hourlog.local.json without depending on Git', () => {
   const root = tmpDir();
   updateLocalConfig(root, { person: 'Lucía Gómez' });
-  const r = cli(root, 'add', '--titulo', 'T', '--descripcion', 'D', '--minutos', '5');
+  const r = cli(root, 'add', '--title', 'T', '--description', 'D', '--minutes', '5');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.existsSync(path.join(root, 'hourlog', 'entries', 'lucia-gomez.csv')), true);
+});
+
+test('cli add: --start and --end give the minutes, across midnight too', () => {
+  const root = tmpDir();
+  assert.equal(cli(root, 'add', '--title', 'T', '--description', 'D', '--start', '09:00', '--end', '10:30', '--person', 'ana').status, 0);
+  assert.equal(cli(root, 'add', '--title', 'N', '--description', 'D', '--start', '23:30', '--end', '00:15', '--person', 'ana').status, 0);
+  const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), cats);
+  assert.deepEqual(entries.map((e) => e.minutes), [90, 45]);
+});
+
+test('cli status: without a timer it reports without error; with one it says since when and changes nothing', () => {
+  const root = tmpDir();
+  const none = cli(root, 'status', '--person', 'ana');
+  assert.equal(none.status, 0);
+  assert.match(none.stdout, /No timer is running/);
+
+  const start = Date.now() - 50 * 60000;
+  writeTimer(root, { start });
+  const running = cli(root, 'status', '--person', 'ana');
+  assert.equal(running.status, 0);
+  assert.match(running.stdout, /running since \d\d:\d\d/);
+  assert.match(running.stdout, /50 min/);
+  assert.deepEqual(readTimer(root), { start });
+});
+
+test('cli start: creates the timer and fails without touching an existing one', () => {
+  const root = tmpDir();
+  const before = Date.now();
+  const r = cli(root, 'start', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Timer started/);
+  const t = readTimer(root);
+  assert.ok(t && t.start >= before && t.start <= Date.now());
+
+  const again = cli(root, 'start', '--ago', '30', '--person', 'ana');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /already running/);
+  assert.deepEqual(readTimer(root), t); // the original, intact
+});
+
+test('cli start --ago: starts N minutes ago and stop picks them up', () => {
+  const root = tmpDir();
+  assert.equal(cli(root, 'start', '--ago', '45', '--person', 'ana').status, 0);
+  const r = cli(root, 'stop', '--title', 'T', '--description', 'D', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), cats);
+  assert.equal(entries[0].minutes, 45);
+  assert.equal(readTimer(root), undefined);
+});
+
+test('cli start: an invalid --ago fails and does not create the timer', () => {
+  const root = tmpDir();
+  for (const bad of ['abc', '1.5', '1441', '-5']) {
+    const r = cli(root, 'start', `--ago=${bad}`, '--person', 'ana');
+    assert.equal(r.status, 1, bad);
+    assert.match(r.stderr, /--ago must be a whole number of minutes between 0 and 1440/);
+  }
+  assert.equal(readTimer(root), undefined);
+});
+
+test('cli: command line mistakes are explained in plain words, not with Node internals', () => {
+  const root = tmpDir();
+  const negative = cli(root, 'start', '--ago', '-5');
+  assert.equal(negative.status, 1);
+  assert.match(negative.stderr, /the value of --ago starts with a dash\. Write it as --ago=VALUE/);
+  assert.doesNotMatch(negative.stderr, /ambiguous|Did you forget/);
+
+  const unknown = cli(root, 'add', '--titulo', 'x');
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /unknown option --titulo\. Run "hourlog --help"/);
+  assert.doesNotMatch(unknown.stderr, /positional/);
+
+  const missing = cli(root, 'add', '--title');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /--title needs a value/);
+
+  const flag = cli(root, 'status', '--help=x');
+  assert.equal(flag.status, 1);
+  assert.match(flag.stderr, /does not take a value/);
+});
+
+test('cli: help and unknown commands', () => {
+  const root = tmpDir();
+  const help = cli(root, '--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /hourlog start \[--ago N\]/);
+  assert.match(help.stdout, /--title/);
+  const unknown = cli(root, 'bogus');
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /unknown command "bogus"/);
 });

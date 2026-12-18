@@ -1,4 +1,4 @@
-// CSV según RFC 4180: separador coma, comillas dobles, campos multilínea.
+// CSV per RFC 4180: comma separator, double quotes, multiline fields.
 
 export function parseCsv(text: string): string[][] {
   text = text.replace(/^\uFEFF/, '');

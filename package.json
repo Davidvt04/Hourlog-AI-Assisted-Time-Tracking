@@ -1,7 +1,7 @@
 {
   "name": "hourlog",
   "displayName": "Hourlog: AI-Assisted Time Tracking",
-  "description": "Registra tus horas y las de tus agentes de IA en un CSV por persona, desde el editor. Los agentes proponen, tú confirmas.",
+  "description": "Track your hours, and your AI agents' hours, in one CSV per person, from the editor. Agents propose, you confirm.",
   "version": "0.2.1",
   "publisher": "CAMBIAR-PUBLISHER",
   "engines": {
@@ -28,116 +28,116 @@
     "commands": [
       {
         "command": "hourlog.toggle",
-        "title": "Iniciar / parar cronómetro",
+        "title": "Start / stop timer",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.start",
-        "title": "Iniciar cronómetro",
+        "title": "Start timer",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.startAgo",
-        "title": "Iniciar cronómetro con retraso (empecé hace X minutos)",
+        "title": "Start timer with an offset (I started X minutes ago)",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.stop",
-        "title": "Parar cronómetro y registrar",
+        "title": "Stop timer and record",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.cancel",
-        "title": "Descartar cronómetro",
+        "title": "Discard timer",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.addManual",
-        "title": "Añadir entrada manual",
+        "title": "Add manual entry",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.addCategory",
-        "title": "Añadir categoría",
+        "title": "Add category",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.renameCategory",
-        "title": "Renombrar categoría",
+        "title": "Rename category",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.deleteCategory",
-        "title": "Eliminar categoría",
+        "title": "Delete category",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.setPerson",
-        "title": "Fijar mi nombre",
+        "title": "Set my name",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.manageCategories",
-        "title": "Gestionar categorías",
+        "title": "Manage categories",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.confirm",
-        "title": "Confirmar propuestas de agentes",
+        "title": "Confirm agent proposals",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.reject",
-        "title": "Rechazar propuestas de agentes",
+        "title": "Reject agent proposals",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.report",
-        "title": "Generar informe (Markdown)",
+        "title": "Generate report (Markdown)",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.openCsv",
-        "title": "Abrir mi CSV de horas",
+        "title": "Open my hours CSV",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.setupAgents",
-        "title": "Configurar para agentes de IA",
+        "title": "Set up for AI agents",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.refresh",
-        "title": "Actualizar panel",
+        "title": "Refresh panel",
         "category": "Hourlog",
         "icon": "$(refresh)"
       },
       {
         "command": "hourlog.confirmOne",
-        "title": "Confirmar propuesta",
+        "title": "Confirm proposal",
         "category": "Hourlog",
         "icon": "$(check)"
       },
       {
         "command": "hourlog.rejectOne",
-        "title": "Rechazar propuesta",
+        "title": "Reject proposal",
         "category": "Hourlog",
         "icon": "$(close)"
       },
       {
         "command": "hourlog.toggleStatsScope",
-        "title": "Estadísticas: cambiar entre solo yo y el equipo",
+        "title": "Statistics: switch between just me and the team",
         "category": "Hourlog"
       },
       {
         "command": "hourlog.editEntry",
-        "title": "Editar entrada",
+        "title": "Edit entry",
         "category": "Hourlog",
         "icon": "$(edit)"
       },
       {
         "command": "hourlog.deleteEntry",
-        "title": "Eliminar entrada",
+        "title": "Delete entry",
         "category": "Hourlog",
         "icon": "$(trash)"
       }
@@ -155,15 +155,15 @@
       "hourlog": [
         {
           "id": "hourlog.panel",
-          "name": "Horas"
+          "name": "Hours"
         },
         {
           "id": "hourlog.recent",
-          "name": "Últimas entradas"
+          "name": "Recent entries"
         },
         {
           "id": "hourlog.stats",
-          "name": "Estadísticas"
+          "name": "Statistics"
         }
       ]
     },
@@ -244,7 +244,7 @@
         "hourlog.file": {
           "type": "string",
           "default": "",
-          "description": "Ruta del CSV relativa al workspace. Por defecto, hourlog/entries/<persona>.csv."
+          "description": "Path of the CSV relative to the workspace. Default: hourlog/entries/<person>.csv. The agents' CLI does not read this setting; for your own CSV use .hourlog.local.json."
         },
         "hourlog.categories": {
           "type": "array",
@@ -252,7 +252,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Lista de categorías. Si está vacía: código, documentación, reunión, revisión, presentación, otra."
+          "description": "List of categories. If empty: code, documentation, meeting, review, presentation, other. The agents' CLI does not read this setting; it reads .hourlog.json."
         }
       }
     }

@@ -3,33 +3,33 @@ import * as path from 'node:path';
 import { formatRow, parseCsv } from './csv.ts';
 
 export const COLUMNS = [
-  'fecha',
-  'minutos',
-  'inicio',
-  'fin',
-  'titulo',
-  'descripcion',
-  'referencia',
-  'categoria',
-  'con_agente',
-  'estado',
+  'date',
+  'minutes',
+  'start',
+  'end',
+  'title',
+  'description',
+  'reference',
+  'category',
+  'with_agent',
+  'status',
 ] as const;
 
-export const DEFAULT_CATEGORIES = ['código', 'documentación', 'reunión', 'revisión', 'presentación', 'otra'];
+export const DEFAULT_CATEGORIES = ['code', 'documentation', 'meeting', 'review', 'presentation', 'other'];
 
-export type Estado = 'propuesta' | 'confirmada';
+export type Status = 'proposed' | 'confirmed';
 
 export interface Entry {
-  fecha: string; // YYYY-MM-DD
-  minutos: number;
-  inicio: string; // HH:MM o vacío
-  fin: string; // HH:MM o vacío
-  titulo: string;
-  descripcion: string;
-  referencia: string;
-  categoria: string;
-  con_agente: 'si' | 'no';
-  estado: Estado;
+  date: string; // YYYY-MM-DD
+  minutes: number;
+  start: string; // HH:MM or empty
+  end: string; // HH:MM or empty
+  title: string;
+  description: string;
+  reference: string;
+  category: string;
+  with_agent: 'yes' | 'no';
+  status: Status;
 }
 
 const plain = (s: string) =>
@@ -39,12 +39,12 @@ const plain = (s: string) =>
     .toLowerCase()
     .trim();
 
-/** Devuelve la categoría canónica aunque venga sin tildes o en otra capitalización. */
+/** Returns the canonical category even if it comes without accents or with other capitalization. */
 export function normalizeCategory(value: string, categories: string[]): string | undefined {
   return categories.find((c) => plain(c) === plain(value));
 }
 
-/** Fecha AAAA-MM-DD que existe de verdad en el calendario (rechaza 2026-02-31). */
+/** A YYYY-MM-DD date that really exists in the calendar (rejects 2026-02-31). */
 export function isValidDate(value: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return false;
@@ -55,56 +55,56 @@ export function isValidDate(value: string): boolean {
 
 export function validateEntry(e: Entry, categories: string[]): string[] {
   const errors: string[] = [];
-  if (!isValidDate(e.fecha)) {
-    errors.push(`fecha inválida "${e.fecha}" (formato AAAA-MM-DD)`);
+  if (!isValidDate(e.date)) {
+    errors.push(`invalid date "${e.date}" (format YYYY-MM-DD)`);
   }
-  if (!Number.isInteger(e.minutos) || e.minutos < 1 || e.minutos > 1440) {
-    errors.push(`minutos inválidos "${e.minutos}" (entero entre 1 y 1440)`);
+  if (!Number.isInteger(e.minutes) || e.minutes < 1 || e.minutes > 1440) {
+    errors.push(`invalid minutes "${e.minutes}" (integer between 1 and 1440)`);
   }
-  for (const [name, value] of [['inicio', e.inicio], ['fin', e.fin]] as const) {
+  for (const [name, value] of [['start', e.start], ['end', e.end]] as const) {
     if (value !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
-      errors.push(`${name} inválido "${value}" (formato HH:MM)`);
+      errors.push(`invalid ${name} "${value}" (format HH:MM)`);
     }
   }
-  if (!e.titulo.trim()) errors.push('titulo vacío');
-  if (!e.descripcion.trim()) errors.push('descripcion vacía');
-  if (!categories.includes(e.categoria)) {
-    errors.push(`categoria "${e.categoria}" no válida; usa una de: ${categories.join(', ')}`);
+  if (!e.title.trim()) errors.push('title is empty');
+  if (!e.description.trim()) errors.push('description is empty');
+  if (!categories.includes(e.category)) {
+    errors.push(`category "${e.category}" is not valid; use one of: ${categories.join(', ')}`);
   }
-  if (e.con_agente !== 'si' && e.con_agente !== 'no') errors.push(`con_agente debe ser si o no`);
-  if (e.estado !== 'propuesta' && e.estado !== 'confirmada') errors.push(`estado debe ser propuesta o confirmada`);
+  if (e.with_agent !== 'yes' && e.with_agent !== 'no') errors.push('with_agent must be yes or no');
+  if (e.status !== 'proposed' && e.status !== 'confirmed') errors.push('status must be proposed or confirmed');
   return errors;
 }
 
 function fromFields(fields: string[], header: string[], categories: string[]): Entry {
   const get = (name: string) => (fields[header.indexOf(name)] ?? '').trim();
-  const agente = plain(get('con_agente'));
+  const agent = plain(get('with_agent'));
   return {
-    fecha: get('fecha'),
-    minutos: Number(get('minutos')),
-    inicio: get('inicio'),
-    fin: get('fin'),
-    titulo: get('titulo'),
-    descripcion: get('descripcion'),
-    referencia: get('referencia'),
-    categoria: normalizeCategory(get('categoria'), categories) ?? get('categoria'),
-    con_agente: (agente === 'si' || agente === 'no' ? agente : get('con_agente')) as Entry['con_agente'],
-    estado: plain(get('estado')) as Estado,
+    date: get('date'),
+    minutes: Number(get('minutes')),
+    start: get('start'),
+    end: get('end'),
+    title: get('title'),
+    description: get('description'),
+    reference: get('reference'),
+    category: normalizeCategory(get('category'), categories) ?? get('category'),
+    with_agent: (agent === 'yes' || agent === 'no' ? agent : get('with_agent')) as Entry['with_agent'],
+    status: plain(get('status')) as Status,
   };
 }
 
 function toFields(e: Entry): string[] {
   return [
-    e.fecha,
-    String(e.minutos),
-    e.inicio,
-    e.fin,
-    e.titulo,
-    e.descripcion,
-    e.referencia,
-    e.categoria,
-    e.con_agente,
-    e.estado,
+    e.date,
+    String(e.minutes),
+    e.start,
+    e.end,
+    e.title,
+    e.description,
+    e.reference,
+    e.category,
+    e.with_agent,
+    e.status,
   ];
 }
 
@@ -118,13 +118,13 @@ export function parseEntries(text: string, categories: string[]): ReadResult {
   if (rows.length === 0) return { entries: [], errors: [] };
   const header = rows[0].map((h) => h.trim());
   const missing = COLUMNS.filter((c) => !header.includes(c));
-  if (missing.length) return { entries: [], errors: [`cabecera: faltan columnas ${missing.join(', ')}`] };
+  if (missing.length) return { entries: [], errors: [`header: missing columns ${missing.join(', ')}`] };
   const entries: Entry[] = [];
   const errors: string[] = [];
   rows.slice(1).forEach((fields, i) => {
     const entry = fromFields(fields, header, categories);
     const errs = validateEntry(entry, categories);
-    if (errs.length) errors.push(`fila ${i + 2}: ${errs.join('; ')}`);
+    if (errs.length) errors.push(`row ${i + 2}: ${errs.join('; ')}`);
     else entries.push(entry);
   });
   return { entries, errors };
@@ -135,7 +135,7 @@ export function readEntries(file: string, categories: string[]): ReadResult {
   return parseEntries(fs.readFileSync(file, 'utf8'), categories);
 }
 
-/** Los CSV de horas de una carpeta (uno por persona). Devuelve rutas absolutas, ordenadas por nombre. */
+/** The hours CSVs in a folder (one per person). Returns absolute paths, sorted by name. */
 export function listCsvFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -145,21 +145,21 @@ export function listCsvFiles(dir: string): string[] {
     .map((f) => path.join(dir, f));
 }
 
-/** Recorta los textos y lleva la categoría a su nombre canónico. Lanza un error si la entrada no es válida. */
+/** Trims the texts and turns the category into its canonical name. Throws if the entry is not valid. */
 function cleanEntry(entry: Entry, categories: string[]): Entry {
   const clean: Entry = {
     ...entry,
-    titulo: entry.titulo.trim(),
-    descripcion: entry.descripcion.trim(),
-    referencia: entry.referencia.trim(),
-    categoria: normalizeCategory(entry.categoria, categories) ?? entry.categoria,
+    title: entry.title.trim(),
+    description: entry.description.trim(),
+    reference: entry.reference.trim(),
+    category: normalizeCategory(entry.category, categories) ?? entry.category,
   };
   const errors = validateEntry(clean, categories);
   if (errors.length) throw new Error(errors.join('\n'));
   return clean;
 }
 
-/** Añade una fila al final del archivo sin reescribirlo. Lanza un error si la entrada o el archivo no son válidos. */
+/** Appends a row to the end of the file without rewriting it. Throws if the entry or the file are not valid. */
 export function appendEntry(file: string, entry: Entry, categories: string[]): Entry {
   const clean = cleanEntry(entry, categories);
 
@@ -172,7 +172,7 @@ export function appendEntry(file: string, entry: Entry, categories: string[]): E
     const text = fs.readFileSync(file, 'utf8');
     const firstRow = parseCsv(text)[0]?.map((h) => h.trim()) ?? [];
     if (COLUMNS.some((c) => !firstRow.includes(c))) {
-      throw new Error(`${file} no tiene la cabecera de Hourlog; no se ha modificado.`);
+      throw new Error(`${file} does not have the Hourlog header; it was not modified.`);
     }
     if (!text.endsWith('\n')) prefix = '\n';
   }
@@ -181,8 +181,8 @@ export function appendEntry(file: string, entry: Entry, categories: string[]): E
 }
 
 /**
- * Reescribe el archivo aplicando `fn` a cada entrada: devolver una entrada la sustituye,
- * `null` la elimina y `undefined` la deja igual. Se niega a tocar archivos con filas inválidas.
+ * Rewrites the file applying `fn` to each entry: returning an entry replaces it, `null` deletes it
+ * and `undefined` leaves it as is. Refuses to touch files with invalid rows.
  */
 export function updateEntries(
   file: string,
@@ -190,7 +190,7 @@ export function updateEntries(
   fn: (entry: Entry, index: number) => Entry | null | undefined,
 ): number {
   const { entries, errors } = readEntries(file, categories);
-  if (errors.length) throw new Error(`El archivo tiene errores; corrígelos antes de modificarlo:\n${errors.join('\n')}`);
+  if (errors.length) throw new Error(`The file has errors; fix them before modifying it:\n${errors.join('\n')}`);
   let changed = 0;
   const next: Entry[] = [];
   entries.forEach((e, i) => {
@@ -209,17 +209,17 @@ export function updateEntries(
   return changed;
 }
 
-/** Cambia la categoría `from` por `to` en todas las filas del archivo. `categories` es la lista con la que se leen (la anterior al cambio). */
+/** Changes category `from` to `to` in every row of the file. `categories` is the list used to read it (the one before the change). */
 export function reassignCategory(file: string, categories: string[], from: string, to: string): number {
   if (!fs.existsSync(file)) return 0;
-  return updateEntries(file, categories, (e) => (e.categoria === from ? { ...e, categoria: to } : undefined));
+  return updateEntries(file, categories, (e) => (e.category === from ? { ...e, category: to } : undefined));
 }
 
 /**
- * Sustituye (o elimina, si `next` es null) la entrada que está en la posición `index`, siempre que siga siendo
- * `expected`. Se identifica por posición y contenido: dos filas idénticas son legítimas, y si el archivo cambió
- * desde que se mostró la entrada, no se toca nada. Devuelve false si la entrada ya no está ahí.
- * Lanza un error si `next` no es válida o el archivo tiene filas inválidas; en ambos casos no se modifica.
+ * Replaces (or deletes, if `next` is null) the entry at position `index`, as long as it is still `expected`.
+ * An entry is identified by position and content: two identical rows are legitimate, and if the file changed
+ * since the entry was shown, nothing is touched. Returns false if the entry is no longer there.
+ * Throws if `next` is not valid or the file has invalid rows; in both cases the file is not modified.
  */
 export function updateEntryAt(
   file: string,

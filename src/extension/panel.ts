@@ -7,7 +7,7 @@ import { buildStats, buildTeamStats, type Stats, type TeamStats } from '../core/
 
 export class Node extends vscode.TreeItem {
   entry?: Entry;
-  index?: number; // posición de la entrada en el CSV (entre las válidas), para editarla o borrarla
+  index?: number; // position of the entry in the CSV (among the valid ones), to edit or delete it
   children?: Node[];
 }
 
@@ -45,7 +45,7 @@ const RECENT_LIMIT = 15;
 const TOP_REFERENCES = 5;
 const placeholder = (text: string) => [node(text, { icon: 'info' })];
 
-/** Una sección del panel lateral. Hay tres: acciones y propuestas, últimas entradas y estadísticas. */
+/** One section of the side panel. There are three: actions and proposals, recent entries, and statistics. */
 export class HourlogPanel implements vscode.TreeDataProvider<Node> {
   private readonly emitter = new vscode.EventEmitter<Node | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
@@ -78,7 +78,7 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
   getChildren(parent?: Node): Node[] {
     if (parent) return parent.children ?? [];
     const config = this.getConfig();
-    if (!config) return placeholder('Abre una carpeta para usar Hourlog');
+    if (!config) return placeholder('Open a folder to use Hourlog');
     const { entries, errors } = readEntries(config.file, config.categories);
     if (this.section === 'actions') return this.actions(config, entries, errors);
     if (this.section === 'recent') return this.recent(entries, errors.length > 0);
@@ -91,57 +91,57 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
     if (start) {
       const mins = Math.floor((Date.now() - start) / 60000);
       items.push(
-        node('Parar y registrar', {
+        node('Stop and record', {
           icon: 'debug-stop',
-          description: `en marcha: ${Math.floor(mins / 60)}:${pad(mins % 60)}`,
+          description: `running: ${Math.floor(mins / 60)}:${pad(mins % 60)}`,
           command: 'hourlog.stop',
         }),
-        node('Descartar cronómetro', { icon: 'trash', description: 'sin registrar', command: 'hourlog.cancel' }),
+        node('Discard timer', { icon: 'trash', description: 'without recording', command: 'hourlog.cancel' }),
       );
     } else {
-      items.push(node('Iniciar cronómetro', { icon: 'play', command: 'hourlog.start' }));
+      items.push(node('Start timer', { icon: 'play', command: 'hourlog.start' }));
     }
-    items.push(node('Añadir entrada manual', { icon: 'add', command: 'hourlog.addManual' }));
-    items.push(node('Gestionar categorías', { icon: 'tag', command: 'hourlog.manageCategories' }));
+    items.push(node('Add manual entry', { icon: 'add', command: 'hourlog.addManual' }));
+    items.push(node('Manage categories', { icon: 'tag', command: 'hourlog.manageCategories' }));
     const unset = config.personSource === 'git' || config.personSource === 'system';
     items.push(
-      node(`Persona: ${config.person}`, {
+      node(`Person: ${config.person}`, {
         icon: 'account',
         description:
           config.personSource === 'local'
-            ? 'clic para cambiar'
+            ? 'click to change'
             : config.personSource === 'shared'
-              ? 'fijado en .hourlog.json · clic para fijar el tuyo'
-              : `${config.personSource === 'git' ? 'tomado de Git' : 'del sistema'} · clic para fijarlo`,
-        tooltip: `Tu CSV: ${path.relative(config.root, config.file)}${unset ? '\nEl nombre no está fijado: puede cambiar si cambia tu configuración de Git.' : ''}`,
+              ? 'set in .hourlog.json · click to set yours'
+              : `${config.personSource === 'git' ? 'taken from Git' : 'from the system'} · click to set it`,
+        tooltip: `Your CSV: ${path.relative(config.root, config.file)}${unset ? '\nThe name is not set: it may change if your Git configuration changes.' : ''}`,
         command: 'hourlog.setPerson',
       }),
     );
 
     if (errors.length) {
       items.push(
-        node('El CSV tiene filas con errores', {
+        node('The CSV has rows with errors', {
           icon: 'warning',
-          description: 'clic para abrirlo',
+          description: 'click to open it',
           tooltip: errors.slice(0, 5).join('\n'),
           command: 'hourlog.openCsv',
         }),
       );
     }
 
-    const proposals = entries.map((e, index) => ({ e, index })).filter(({ e }) => e.estado === 'propuesta');
+    const proposals = entries.map((e, index) => ({ e, index })).filter(({ e }) => e.status === 'proposed');
     items.push(
-      node('Propuestas de agentes', {
+      node('Agent proposals', {
         icon: 'inbox',
         description: String(proposals.length),
         collapsibleState: proposals.length
           ? vscode.TreeItemCollapsibleState.Expanded
           : vscode.TreeItemCollapsibleState.None,
         children: proposals.map(({ e, index }) =>
-          node(e.titulo, {
+          node(e.title, {
             icon: 'sparkle',
-            description: `${e.minutos} min · ${e.fecha}`,
-            tooltip: `${e.descripcion}\n\n${e.categoria}${e.referencia ? ' · ' + e.referencia : ''}`,
+            description: `${e.minutes} min · ${e.date}`,
+            tooltip: `${e.description}\n\n${e.category}${e.reference ? ' · ' + e.reference : ''}`,
             contextValue: 'proposal',
             entry: e,
             index,
@@ -153,32 +153,32 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
   }
 
   private recent(entries: Entry[], hasErrors: boolean): Node[] {
-    // Más reciente primero por fecha; a igual fecha, la última escrita en el archivo. Las entradas manuales pueden tener cualquier fecha.
+    // Most recent first by date; on the same date, the last one written to the file. Manual entries can have any date.
     const list = entries
       .map((e, i) => ({ e, i }))
-      .filter(({ e }) => e.estado === 'confirmada')
-      .sort((a, b) => (a.e.fecha === b.e.fecha ? b.i - a.i : a.e.fecha < b.e.fecha ? 1 : -1))
+      .filter(({ e }) => e.status === 'confirmed')
+      .sort((a, b) => (a.e.date === b.e.date ? b.i - a.i : a.e.date < b.e.date ? 1 : -1))
       .slice(0, RECENT_LIMIT);
-    if (!list.length) return placeholder(hasErrors ? 'Hay filas con errores en el CSV' : 'Todavía no hay entradas confirmadas');
+    if (!list.length) return placeholder(hasErrors ? 'There are rows with errors in the CSV' : 'No confirmed entries yet');
     return list.map(({ e, i }) =>
-      node(e.titulo, {
-        icon: e.con_agente === 'si' ? 'sparkle' : 'account',
+      node(e.title, {
+        icon: e.with_agent === 'yes' ? 'sparkle' : 'account',
         contextValue: 'entry',
         entry: e,
         index: i,
-        description: `${formatShort(e.minutos)} · ${e.fecha}`,
-        tooltip: `${e.descripcion}\n\n${e.categoria}${e.referencia ? ' · ' + e.referencia : ''}${e.inicio ? `\n${e.inicio}-${e.fin}` : ''}`,
+        description: `${formatShort(e.minutes)} · ${e.date}`,
+        tooltip: `${e.description}\n\n${e.category}${e.reference ? ' · ' + e.reference : ''}${e.start ? `\n${e.start}-${e.end}` : ''}`,
       }),
     );
   }
 
   private stats(config: Config, ownEntries: Entry[]): Node[] {
     const team = this.statsScope() === 'team';
-    // El interruptor va siempre el primero, también sin datos, para poder volver.
-    const toggle = node(team ? 'Equipo (todas las personas)' : 'Solo yo', {
+    // The toggle always goes first, even without data, so you can switch back.
+    const toggle = node(team ? 'Team (all people)' : 'Just me', {
       icon: team ? 'organization' : 'account',
-      description: 'clic para cambiar',
-      tooltip: team ? 'Suma los CSV de todas las personas de la carpeta' : 'Solo tu CSV',
+      description: 'click to change',
+      tooltip: team ? 'Adds up the CSVs of all the people in the folder' : 'Only your CSV',
       command: 'hourlog.toggleStatsScope',
     });
 
@@ -195,7 +195,7 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
     } else {
       st = buildStats(ownEntries);
     }
-    if (!st.total && !st.pending) return [toggle, ...placeholder('Sin datos todavía')];
+    if (!st.total && !st.pending) return [toggle, ...placeholder('No data yet')];
 
     const pct = st.total ? Math.round((st.withAgent / st.total) * 100) : 0;
     const group = (label: string, icon: string, rows: [string, number][]) =>
@@ -209,36 +209,36 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
       });
     const items = [
       toggle,
-      node('Hoy', { icon: 'calendar', description: formatShort(st.today) }),
-      node('Esta semana', { icon: 'calendar', description: formatShort(st.week), tooltip: 'De lunes a domingo' }),
-      node('Este mes', { icon: 'calendar', description: formatShort(st.month) }),
+      node('Today', { icon: 'calendar', description: formatShort(st.today) }),
+      node('This week', { icon: 'calendar', description: formatShort(st.week), tooltip: 'Monday to Sunday' }),
+      node('This month', { icon: 'calendar', description: formatShort(st.month) }),
       node('Total', { icon: 'graph', description: formatShort(st.total) }),
-      node('Con agente de IA', { icon: 'sparkle', description: `${formatShort(st.withAgent)} · ${pct} %` }),
+      node('With AI agent', { icon: 'sparkle', description: `${formatShort(st.withAgent)} · ${pct} %` }),
     ];
     if ('byPerson' in st) {
-      const people = group('Por persona', 'organization', st.byPerson);
+      const people = group('By person', 'organization', st.byPerson);
       people.collapsibleState = st.byPerson.length ? vscode.TreeItemCollapsibleState.Expanded : people.collapsibleState;
       items.push(people);
     }
     items.push(
-      group('Por categoría', 'tag', st.byCategory),
-      group('Por referencia', 'link', st.byReference.slice(0, TOP_REFERENCES)),
+      group('By category', 'tag', st.byCategory),
+      group('By reference', 'link', st.byReference.slice(0, TOP_REFERENCES)),
     );
     if (st.pending) {
       items.push(
-        node('Sin confirmar', {
+        node('Unconfirmed', {
           icon: 'inbox',
-          description: `${st.pending} propuesta(s)`,
-          tooltip: 'No cuentan en las estadísticas hasta que se confirmen',
+          description: `${st.pending} proposal(s)`,
+          tooltip: 'They do not count in the statistics until they are confirmed',
         }),
       );
     }
     if (errorFiles.length) {
       items.push(
-        node('Hay archivos con filas con errores', {
+        node('Some files have rows with errors', {
           icon: 'warning',
           description: errorFiles.join(', '),
-          tooltip: 'Esas filas no se cuentan. Ábrelos y corrígelos.',
+          tooltip: 'Those rows are not counted. Open the files and fix them.',
         }),
       );
     }

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-/** El cronómetro vive en un archivo (no en el estado de VS Code) para que el CLI de los agentes también lo vea. */
+/** The timer lives in a file (not in VS Code state) so the agents' CLI can see it too. */
 export const TIMER_FILE = path.join('.hourlog', 'timer.json');
 
 export interface TimerState {
@@ -14,7 +14,7 @@ const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 export const timerPath = (root: string) => path.join(root, TIMER_FILE);
 
-/** Devuelve el cronómetro en marcha, o undefined si no hay (o el archivo no es válido). */
+/** Returns the running timer, or undefined if there is none (or the file is not valid). */
 export function readTimer(root: string): TimerState | undefined {
   try {
     const data = JSON.parse(fs.readFileSync(timerPath(root), 'utf8'));
@@ -34,12 +34,12 @@ export function clearTimer(root: string): void {
   fs.rmSync(timerPath(root), { force: true });
 }
 
-/** Fecha, hora de inicio y fin, y minutos (mínimo 1) de un cronómetro que empezó en `start` y termina en `now`. */
+/** Date, start and end time, and minutes (at least 1) of a timer that started at `start` and ends at `now`. */
 export function elapsedFields(start: number, now: number = Date.now()) {
   return {
-    fecha: dateOf(new Date(start)),
-    inicio: timeOf(new Date(start)),
-    fin: timeOf(new Date(now)),
-    minutos: Math.max(1, Math.round((now - start) / 60000)),
+    date: dateOf(new Date(start)),
+    start: timeOf(new Date(start)),
+    end: timeOf(new Date(now)),
+    minutes: Math.max(1, Math.round((now - start) / 60000)),
   };
 }
