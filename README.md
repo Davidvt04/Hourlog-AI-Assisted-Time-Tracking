@@ -6,7 +6,7 @@ Track your hours, and your AI agents' hours, in one CSV per person inside your p
 - **Manual entry** with these fields: date, title, description, reference, category, with agent and minutes. The date is asked for, so you can record previous days.
 - **Side panel** with three sections: *Hours* (actions and pending proposals), *Recent entries* (the 15 most recent) and *Statistics* (today, week, month, total, % with agent, by category and by reference). A toggle in that section switches between **just me** and **team** (it adds up the CSVs of everyone in the folder and adds a breakdown per person).
 - **AI agents**: they record with a small CLI and their entries are saved as `proposed`. You confirm or reject them from the editor (or tell an agent to do it for you); only the confirmed ones count in the report. Agents can also manage the categories, always asking you first for what cannot be undone.
-- **Markdown report** by person, category and reference.
+- **Report** in Markdown or PDF (with the Hourlog logo), for any period: totals by person, category, reference and week, who did what, proposals to review and warnings. The CLI can also write it as JSON or CSV.
 
 ## Usage
 
@@ -21,6 +21,7 @@ Commands (palette `Ctrl+Shift+P`, type "Hourlog"):
 | Manage categories | Menu to add, rename or delete (also available as separate commands). Renaming updates the existing entries in all the CSVs. Deleting makes you move the entries that use the category to another one, so no invalid rows are left; at least one category must always remain |
 | Confirm / Reject agent proposals | Review what the agents have recorded |
 | Edit / Delete entry | Icons in *Recent entries* and right-click on proposals. Editing repeats the form with the current values (including the date); a proposal stays a proposal. From the panel you can only touch the 15 most recent ones; for the others, open the CSV |
+| Generate report (PDF) | Same report as a PDF with the Hourlog logo. It asks for the period (all the time, this month, last month or a custom range) and whether to include the detail of every entry; saves it to `hourlog/reports/` and offers to open it |
 | Generate report (Markdown) | Adds up all the CSVs in `hourlog/entries/` and saves it to `hourlog/reports/report-YYYY-MM-DD-HHMMSS.md` (unique name, it never overwrites a previous report) |
 | Set my name | Saves your name in `.hourlog.local.json` (not committed to Git); your CSV is named after it. Also in the panel, under "Person: …". If it changes, it offers to rename your current CSV |
 | Set up for AI agents | Creates `.hourlog.json` (categories only) and `.hourlog/hourlog.js`, and asks where to write the instruction block: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, which does not read `AGENTS.md`) or both. If the file exists, it only adds or updates the block and leaves the rest alone |

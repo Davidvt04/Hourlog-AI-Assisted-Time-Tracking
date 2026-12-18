@@ -19,7 +19,8 @@ import {
 } from '../src/core/entries.ts';
 import { ensureGitignore } from '../src/core/gitignore.ts';
 import { lockFileFor, withFileLock } from '../src/core/lock.ts';
-import { buildReport, buildReportCsv, buildReportJson, formatShort } from '../src/core/report.ts';
+import { buildReport, buildReportBlocks, buildReportCsv, buildReportJson, formatShort } from '../src/core/report.ts';
+import { renderPdf } from '../src/extension/pdf.ts';
 import { buildStats, buildTeamStats } from '../src/core/stats.ts';
 import { readTeam, writeReport } from '../src/core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
@@ -250,6 +251,16 @@ test('report: --detail adds the chronological list with descriptions; JSON and C
   assert.deepEqual(rows[0].slice(0, 3), ['person', 'date', 'minutes']);
   assert.equal(rows.length, 4);
   assert.equal(rows[2][5], 'First, with "quotes"');
+});
+
+test('pdf: the report blocks become a PDF with the logo, long reports included', async () => {
+  const many = Array.from({ length: 120 }, (_, i) => entry({ date: '2026-12-02', minutes: 10 + i, title: `Task ${i} with a title \u2013 long enough to wrap around the cell ${'x'.repeat(40)}`, reference: `R${i}` }));
+  const blocks = buildReportBlocks({ ana: many, luis: [entry()] }, { project: 'demo', detail: true, now: new Date(2026, 11, 18) });
+  const logo = fs.readFileSync(path.join(import.meta.dirname, '..', 'media', 'logo.png'));
+  const pdf = await renderPdf(blocks, { logo });
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(pdf.length > 5000);
+  assert.ok((await renderPdf(blocks)).length > 5000); // also without the logo
 });
 
 test('timer: write, read and delete; no file or garbage means no timer', () => {

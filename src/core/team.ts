@@ -24,6 +24,13 @@ export function readTeam(config: Pick<Config, 'file' | 'categories'>): TeamData 
   return { files, byPerson, problems };
 }
 
+/** Where a report generated at `now` is saved; the time is in the name, so a previous report is never overwritten. */
+export function reportPath(config: Pick<Config, 'reportsDir'>, now: Date, extension: string): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return path.join(config.reportsDir, `report-${dateString(now)}-${stamp}.${extension}`);
+}
+
 /**
  * Builds the report of all the people and saves it in the reports folder with a unique name (it has the time,
  * so a previous report is never overwritten). Returns undefined if there are no CSVs.
@@ -42,9 +49,7 @@ export function writeReport(
   else if (format === 'csv') content = buildReportCsv(byPerson, reportOptions);
   else content = buildReport(byPerson, reportOptions);
   if (format === 'md' && problems.length) content += `\n## Rows ignored because of errors\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const file = path.join(config.reportsDir, `report-${dateString(now)}-${stamp}.${format}`);
+  const file = reportPath(config, now, format);
   fs.mkdirSync(config.reportsDir, { recursive: true });
   fs.writeFileSync(file, content, 'utf8');
   return { file, content, problems };

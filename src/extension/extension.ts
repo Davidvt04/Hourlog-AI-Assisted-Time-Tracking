@@ -14,9 +14,11 @@ import {
   updateEntryAt,
   type Entry,
 } from '../core/entries.ts';
-import { writeReport } from '../core/team.ts';
+import { buildReportBlocks } from '../core/report.ts';
+import { readTeam, reportPath, writeReport } from '../core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 import { HourlogPanel, type Node, type StatsScope } from './panel.ts';
+import { renderPdf } from './pdf.ts';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -595,6 +597,73 @@ export function activate(ctx: vscode.ExtensionContext) {
     }
     await vscode.window.showTextDocument(vscode.Uri.file(config.file));
   });
+  reg('hourlog.reportPdf', async () => {
+    const config = getConfig();
+    if (!config) return;
+    const { files, byPerson, problems } = readTeam(config);
+    if (!files.length) return vscode.window.showInformationMessage('Hourlog: there are no hours CSVs yet.');
+
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+    const period = await vscode.window.showQuickPick(
+      [
+        { label: 'All the time', range: {} as { from?: string; to?: string } },
+        { label: 'This month', range: { from: dateOf(monthStart), to: dateOf(now) } },
+        { label: 'Last month', range: { from: dateOf(lastMonthStart), to: dateOf(lastMonthEnd) } },
+        { label: 'Custom range...', range: undefined },
+      ],
+      { title: 'Hourlog report (PDF): which period?' },
+    );
+    if (!period) return;
+    let range = period.range;
+    if (!range) {
+      const validate = (v: string) => (isValidDate(v.trim()) ? undefined : 'A real date as YYYY-MM-DD');
+      const from = await vscode.window.showInputBox({ prompt: 'From (YYYY-MM-DD)', validateInput: validate });
+      if (from === undefined) return;
+      const to = await vscode.window.showInputBox({
+        prompt: 'To (YYYY-MM-DD)',
+        validateInput: (v) => validate(v) ?? (v.trim() < from.trim() ? 'It is before the start date' : undefined),
+      });
+      if (to === undefined) return;
+      range = { from: from.trim(), to: to.trim() };
+    }
+    const detail = await vscode.window.showQuickPick(
+      [
+        { label: 'Summary only', withDetail: false },
+        { label: 'Summary and the detail of every entry', withDetail: true },
+      ],
+      { title: 'Hourlog report (PDF): how much detail?' },
+    );
+    if (!detail) return;
+
+    let logo: Buffer | undefined;
+    try {
+      logo = fs.readFileSync(path.join(ctx.extensionPath, 'media', 'logo.png'));
+    } catch {
+      // Without the logo the report is still valid.
+    }
+    const blocks = buildReportBlocks(byPerson, {
+      ...range,
+      project: path.basename(config.root),
+      now,
+      categories: config.categories,
+      detail: detail.withDetail,
+    });
+    const file = reportPath(config, now, 'pdf');
+    try {
+      fs.mkdirSync(config.reportsDir, { recursive: true });
+      fs.writeFileSync(file, await renderPdf(blocks, { logo }));
+    } catch (err) {
+      return vscode.window.showErrorMessage(`Hourlog: could not create the PDF (${err instanceof Error ? err.message : err}).`);
+    }
+    if (problems.length) vscode.window.showWarningMessage(`Hourlog: ${problems.length} CSV row(s) with errors were left out of the report.`);
+    const open = 'Open';
+    const choice = await vscode.window.showInformationMessage(`Hourlog: report saved to ${path.relative(config.root, file)}`, open);
+    if (choice === open) await vscode.env.openExternal(vscode.Uri.file(file));
+  });
+
   reg('hourlog.report', async () => {
     const config = getConfig();
     if (!config) return;

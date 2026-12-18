@@ -24,15 +24,22 @@ export function groupMinutes(entries: Entry[], key: (e: Entry) => string): [stri
 const pct = (part: number, total: number) => (total ? `${(Math.round((part / total) * 1000) / 10).toFixed(1)}%` : '–');
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 
-const table = (title: string, rows: [string, number][], total: number) =>
-  [
-    `### ${title}`,
-    '',
-    '| | Time | % |',
-    '| --- | --- | --- |',
-    ...rows.map(([k, v]) => `| ${cell(k)} | ${formatMinutes(v)} | ${pct(v, total)} |`),
-    '',
-  ].join('\n');
+/** A report is a list of blocks; Markdown and PDF are two ways of drawing them. `**bold**` is allowed in text. */
+export type Block =
+  | { type: 'title'; text: string }
+  | { type: 'meta'; text: string }
+  | { type: 'text'; lines: string[] }
+  | { type: 'note'; text: string }
+  | { type: 'heading'; level: 2 | 3; text: string }
+  | { type: 'table'; headers: string[]; rows: string[][] }
+  | { type: 'bullets'; items: string[] };
+
+const oneLine = (s: string) => s.replace(/\s+/g, ' ');
+
+const table = (title: string, rows: [string, number][], total: number): Block[] => [
+  { type: 'heading', level: 3, text: title },
+  { type: 'table', headers: ['', 'Time', '%'], rows: rows.map(([k, v]) => [k, formatMinutes(v), pct(v, total)]) },
+];
 
 /** Monday (YYYY-MM-DD) of the week that contains the date. */
 function weekStart(date: string): string {
@@ -44,19 +51,19 @@ function weekStart(date: string): string {
 }
 
 /** Rows are the values of `key` (largest first), columns are the people. Empty cells show a dash. */
-function crossTable(title: string, byPerson: Record<string, Entry[]>, key: (e: Entry) => string): string {
+function crossTable(title: string, byPerson: Record<string, Entry[]>, key: (e: Entry) => string): Block[] {
   const people = Object.keys(byPerson).filter((p) => byPerson[p].length);
   const keys = groupMinutes(Object.values(byPerson).flat(), key);
   const minutes = (p: string, k: string) => byPerson[p].filter((e) => key(e) === k).reduce((a, e) => a + e.minutes, 0);
   const show = (min: number) => (min ? formatShort(min) : '–');
   return [
-    `### ${title}`,
-    '',
-    `| | ${people.map(cell).join(' | ')} | Total |`,
-    `| --- | ${people.map(() => '---').join(' | ')} | --- |`,
-    ...keys.map(([k, total]) => `| ${cell(k)} | ${people.map((p) => show(minutes(p, k))).join(' | ')} | ${show(total)} |`),
-    '',
-  ].join('\n');
+    { type: 'heading', level: 3, text: title },
+    {
+      type: 'table',
+      headers: ['', ...people, 'Total'],
+      rows: keys.map(([k, total]) => [k, ...people.map((p) => show(minutes(p, k))), show(total)]),
+    },
+  ];
 }
 
 export interface ReportOptions {
@@ -189,20 +196,52 @@ const stamp = (d: Date) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+/** Markdown rendering of the blocks. */
+export function renderMarkdown(blocks: Block[]): string {
+  const row = (cells: string[], f: (c: string) => string) => '|' + cells.map((c) => ` ${f(c)} `.replace('  ', ' ')).join('|') + '|';
+  const lines = blocks.flatMap((b): string[] => {
+    switch (b.type) {
+      case 'title':
+        return ['# ' + b.text, ''];
+      case 'meta':
+        return [`_${b.text}_`, ''];
+      case 'text':
+        return [...b.lines, ''];
+      case 'note':
+        return ['> ' + b.text, ''];
+      case 'heading':
+        return ['#'.repeat(b.level) + ' ' + b.text, ''];
+      case 'table':
+        return [row(b.headers, (c) => c), row(b.headers, () => '---'), ...b.rows.map((r) => row(r, cell)), ''];
+      case 'bullets':
+        return [...b.items.map((i) => '- ' + i), ''];
+    }
+  });
+  return lines.join('\n');
+}
+
 /** Markdown report. Only confirmed entries count; the proposed ones are listed apart so they can be reviewed. */
 export function buildReport(byPersonAll: Record<string, Entry[]>, options: ReportOptions = {}): string {
+  return renderMarkdown(buildReportBlocks(byPersonAll, options));
+}
+
+/** The report as blocks, ready to be drawn as Markdown or PDF. */
+export function buildReportBlocks(byPersonAll: Record<string, Entry[]>, options: ReportOptions = {}): Block[] {
   const { from, to } = options;
   const byPerson = inPeriod(byPersonAll, options);
 
   const all = Object.values(byPerson).flat();
   const confirmed = all.filter((e) => e.status === 'confirmed');
+  const confirmedList = Object.entries(byPerson).flatMap(([person, es]) =>
+    es.filter((e) => e.status === 'confirmed').map((e) => ({ person, ...e })),
+  );
   const pending = Object.entries(byPerson).flatMap(([person, es]) =>
     es.filter((e) => e.status !== 'confirmed').map((e) => ({ person, ...e })),
   );
   const sum = sumMinutes;
   const total = sum(confirmed);
 
-  const out = [options.project ? `# Hours log: ${options.project}` : '# Hours log', ''];
+  const out: Block[] = [{ type: 'title', text: options.project ? `Hours log: ${options.project}` : 'Hours log' }];
 
   const dates = confirmed.map((e) => e.date).sort();
   const period =
@@ -214,91 +253,95 @@ export function buildReport(byPersonAll: Record<string, Entry[]>, options: Repor
   const meta = [`Period: ${period}`];
   if (dates.length) meta.push(`${new Set(dates).size} day(s) with activity`);
   if (options.now) meta.push(`generated on ${stamp(options.now)}`);
-  out.push(`_${meta.join(' · ')}_`, '');
+  out.push({ type: 'meta', text: meta.join(' · ') });
 
-  out.push(`Total confirmed: **${formatMinutes(total)}**.`);
   const withAgent = sum(confirmed.filter((e) => e.with_agent === 'yes'));
-  out.push(`Of which with an AI agent: ${formatMinutes(withAgent)} (${pct(withAgent, total)}).`, '');
+  out.push({
+    type: 'text',
+    lines: [
+      `Total confirmed: **${formatMinutes(total)}**.`,
+      `Of which with an AI agent: ${formatMinutes(withAgent)} (${pct(withAgent, total)}).`,
+    ],
+  });
   if (pending.length) {
-    out.push(`> ${pending.length} entry(ies) with status "proposed" are not counted until they are confirmed.`, '');
+    out.push({ type: 'note', text: `${pending.length} entry(ies) with status "proposed" are not counted until they are confirmed.` });
   }
 
   const people = Object.entries(byPerson).map(([name, es]): [string, number] => [
     name,
     sum(es.filter((e) => e.status === 'confirmed')),
   ]);
-  out.push(table('By person', people, total));
-  out.push(table('By category', groupMinutes(confirmed, (e) => e.category), total));
-  out.push(table('By reference', groupMinutes(confirmed, (e) => e.reference || '(no reference)'), total));
-  out.push(table('With AI agent', groupMinutes(confirmed, (e) => (e.with_agent === 'yes' ? 'With agent' : 'Without agent')), total));
+  out.push(...table('By person', people, total));
+  out.push(...table('By category', groupMinutes(confirmed, (e) => e.category), total));
+  out.push(...table('By reference', groupMinutes(confirmed, (e) => e.reference || '(no reference)'), total));
+  out.push(...table('With AI agent', groupMinutes(confirmed, (e) => (e.with_agent === 'yes' ? 'With agent' : 'Without agent')), total));
 
   const weeks = groupMinutes(confirmed, (e) => weekStart(e.date)).sort((a, b) => a[0].localeCompare(b[0]));
-  if (weeks.length) out.push(table('By week (starting Monday)', weeks, total));
+  if (weeks.length) out.push(...table('By week (starting Monday)', weeks, total));
 
   // With a single person these would repeat the tables above.
   const confirmedByPerson: Record<string, Entry[]> = {};
   for (const [name, es] of Object.entries(byPerson)) confirmedByPerson[name] = es.filter((e) => e.status === 'confirmed');
   if (Object.values(confirmedByPerson).filter((es) => es.length).length > 1) {
-    out.push(crossTable('Category by person', confirmedByPerson, (e) => e.category));
-    out.push(crossTable('Reference by person', confirmedByPerson, (e) => e.reference || '(no reference)'));
+    out.push(...crossTable('Category by person', confirmedByPerson, (e) => e.category));
+    out.push(...crossTable('Reference by person', confirmedByPerson, (e) => e.reference || '(no reference)'));
     out.push(
-      '### AI agent by person',
-      '',
-      '| Person | With agent | Without agent | % with agent |',
-      '| --- | --- | --- | --- |',
-      ...Object.entries(confirmedByPerson)
-        .filter(([, es]) => es.length)
-        .map(([name, es]) => {
-          const yes = sum(es.filter((e) => e.with_agent === 'yes'));
-          return `| ${cell(name)} | ${formatShort(yes)} | ${formatShort(sum(es) - yes)} | ${pct(yes, sum(es))} |`;
-        }),
-      '',
+      { type: 'heading', level: 3, text: 'AI agent by person' },
+      {
+        type: 'table',
+        headers: ['Person', 'With agent', 'Without agent', '% with agent'],
+        rows: Object.entries(confirmedByPerson)
+          .filter(([, es]) => es.length)
+          .map(([name, es]) => {
+            const yes = sum(es.filter((e) => e.with_agent === 'yes'));
+            return [name, formatShort(yes), formatShort(sum(es) - yes), pct(yes, sum(es))];
+          }),
+      },
     );
   }
 
   const warnings = findWarnings(byPerson, options);
-  if (warnings.length) out.push('### To review', '', ...warnings.map((w) => `- ${w}`), '');
+  if (warnings.length) out.push({ type: 'heading', level: 3, text: 'To review' }, { type: 'bullets', items: warnings });
 
   if (confirmed.length > 1) {
-    const longest = Object.entries(byPerson)
-      .flatMap(([person, es]) => es.filter((e) => e.status === 'confirmed').map((e) => ({ person, ...e })))
-      .sort((a, b) => b.minutes - a.minutes || a.date.localeCompare(b.date))
-      .slice(0, 5);
+    const longest = [...confirmedList].sort((a, b) => b.minutes - a.minutes || a.date.localeCompare(b.date)).slice(0, 5);
     out.push(
-      `### Longest entries (average: ${formatShort(Math.round(total / confirmed.length))} over ${confirmed.length} entries)`,
-      '',
-      '| Person | Date | Title | Time |',
-      '| --- | --- | --- | --- |',
-      ...longest.map((e) => `| ${cell(e.person)} | ${e.date} | ${cell(e.title)} | ${formatShort(e.minutes)} |`),
-      '',
+      {
+        type: 'heading',
+        level: 3,
+        text: `Longest entries (average: ${formatShort(Math.round(total / confirmed.length))} over ${confirmed.length} entries)`,
+      },
+      {
+        type: 'table',
+        headers: ['Person', 'Date', 'Title', 'Time'],
+        rows: longest.map((e) => [e.person, e.date, e.title, formatShort(e.minutes)]),
+      },
     );
   }
 
   if (pending.length) {
     out.push(
-      '### Pending confirmation',
-      '',
-      '| Person | Date | Title | Reference | Time |',
-      '| --- | --- | --- | --- | --- |',
-      ...pending
-        .sort((a, b) => a.date.localeCompare(b.date) || a.person.localeCompare(b.person))
-        .map((e) => `| ${cell(e.person)} | ${e.date} | ${cell(e.title)} | ${cell(e.reference) || '–'} | ${formatShort(e.minutes)} |`),
-      '',
+      { type: 'heading', level: 3, text: 'Pending confirmation' },
+      {
+        type: 'table',
+        headers: ['Person', 'Date', 'Title', 'Reference', 'Time'],
+        rows: pending
+          .sort((a, b) => a.date.localeCompare(b.date) || a.person.localeCompare(b.person))
+          .map((e) => [e.person, e.date, e.title, e.reference || '–', formatShort(e.minutes)]),
+      },
     );
   }
   if (options.detail && confirmed.length) {
-    const rows = Object.entries(byPerson)
-      .flatMap(([person, es]) => es.filter((e) => e.status === 'confirmed').map((e) => ({ person, ...e })))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.person.localeCompare(b.person) || a.start.localeCompare(b.start));
-    out.push(
-      '## Detail of the entries',
-      '',
-      ...rows.map((e) => {
-        const meta = [e.date, e.person, formatShort(e.minutes), e.category, e.reference].filter(Boolean).join(' · ');
-        return `- ${meta}: **${cell(e.title)}**${e.description ? ` — ${cell(e.description)}` : ''}`;
-      }),
-      '',
+    const rows = [...confirmedList].sort(
+      (a, b) => a.date.localeCompare(b.date) || a.person.localeCompare(b.person) || a.start.localeCompare(b.start),
     );
+    out.push({ type: 'heading', level: 2, text: 'Detail of the entries' }, {
+      type: 'bullets',
+      items: rows.map((e) => {
+        const meta = [e.date, e.person, formatShort(e.minutes), e.category, e.reference].filter(Boolean).join(' · ');
+        return `${meta}: **${oneLine(e.title)}**${e.description ? ` — ${oneLine(e.description)}` : ''}`;
+      }),
+    });
   }
-  return out.join('\n');
+  return out;
 }

@@ -10,6 +10,8 @@ await build({
   entryPoints: ['src/extension/extension.ts'],
   outfile: 'dist/extension.js',
   external: ['vscode'],
+  // PDFKit reads its font files from disk; the standalone build carries them inside, which a single bundle needs.
+  alias: { pdfkit: './node_modules/pdfkit/js/pdfkit.standalone.js' },
 });
 
 // Self-contained CLI: it is copied into the user's project so agents can run it with `node`.
