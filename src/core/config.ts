@@ -4,11 +4,18 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { DEFAULT_CATEGORIES } from './entries.ts';
 
+/** Configuración compartida del proyecto (se versiona): categorías. */
 export const CONFIG_FILE = '.hourlog.json';
+/** Configuración personal (no se versiona): quién eres y dónde está tu CSV. */
+export const LOCAL_CONFIG_FILE = '.hourlog.local.json';
+
+/** De dónde sale el nombre de la persona. */
+export type PersonSource = 'override' | 'local' | 'shared' | 'git' | 'system';
 
 export interface Config {
   root: string; // carpeta que contiene .hourlog.json (o la de partida)
   person: string;
+  personSource: PersonSource;
   file: string; // ruta absoluta del CSV
   reportsDir: string; // carpeta donde se guardan los informes
   categories: string[];
@@ -47,27 +54,43 @@ function gitUserName(cwd: string): string | undefined {
 function findConfigDir(start: string): string | undefined {
   let dir = path.resolve(start);
   for (;;) {
-    if (fs.existsSync(path.join(dir, CONFIG_FILE))) return dir;
+    if (fs.existsSync(path.join(dir, CONFIG_FILE)) || fs.existsSync(path.join(dir, LOCAL_CONFIG_FILE))) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
 }
 
-/** Prioridad: overrides (ajustes de VS Code / flags) > .hourlog.json (se busca hacia arriba) > valores por defecto. */
+function readJson(file: string): ConfigOverrides {
+  if (!fs.existsSync(file)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`${file} no es un JSON válido.`);
+  }
+}
+
+/**
+ * Prioridad del nombre: overrides (flag --person) > .hourlog.local.json > .hourlog.json > git user.name > usuario del sistema.
+ * Prioridad del CSV: overrides > .hourlog.local.json > .hourlog.json > hourlog/entries/<persona>.csv.
+ * Las categorías son compartidas: overrides (ajuste de VS Code) > .hourlog.json > valores por defecto.
+ */
 export function loadConfig(start: string, overrides: ConfigOverrides = {}): Config {
   const root = findConfigDir(start) ?? path.resolve(start);
-  let stored: ConfigOverrides = {};
-  const configPath = path.join(root, CONFIG_FILE);
-  if (fs.existsSync(configPath)) {
-    try {
-      stored = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    } catch {
-      throw new Error(`${configPath} no es un JSON válido.`);
-    }
+  const stored = readJson(path.join(root, CONFIG_FILE));
+  const local = readJson(path.join(root, LOCAL_CONFIG_FILE));
+
+  let person: string;
+  let personSource: PersonSource;
+  if (overrides.person) [person, personSource] = [overrides.person, 'override'];
+  else if (local.person) [person, personSource] = [local.person, 'local'];
+  else if (stored.person) [person, personSource] = [stored.person, 'shared'];
+  else {
+    const git = gitUserName(root);
+    [person, personSource] = git ? [git, 'git'] : [os.userInfo().username, 'system'];
   }
-  const person = overrides.person || stored.person || gitUserName(root) || os.userInfo().username;
-  const file = overrides.file || stored.file || `${DEFAULT_DIR}/entries/${slug(person)}.csv`;
+
+  const file = overrides.file || local.file || stored.file || `${DEFAULT_DIR}/entries/${slug(person)}.csv`;
   const categories = overrides.categories?.length
     ? overrides.categories
     : stored.categories?.length
@@ -76,31 +99,23 @@ export function loadConfig(start: string, overrides: ConfigOverrides = {}): Conf
   return {
     root,
     person,
+    personSource,
     file: path.resolve(root, file),
     reportsDir: path.resolve(root, DEFAULT_DIR, 'reports'),
     categories,
   };
 }
 
-/** Cambia solo las claves indicadas de .hourlog.json, conservando el resto. Lo crea si no existe. */
-export function updateStoredConfig(root: string, patch: ConfigOverrides): void {
-  const configPath = path.join(root, CONFIG_FILE);
-  let stored: ConfigOverrides = {};
-  if (fs.existsSync(configPath)) {
-    try {
-      stored = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    } catch {
-      throw new Error(`${configPath} no es un JSON válido; corrígelo antes de modificarlo.`);
-    }
-  }
-  fs.writeFileSync(configPath, JSON.stringify({ ...stored, ...patch }, null, 2) + '\n', 'utf8');
+/** Cambia solo las claves indicadas de un archivo de configuración, conservando el resto. Lo crea si no existe. */
+function updateJson(root: string, name: string, patch: ConfigOverrides): void {
+  const file = path.join(root, name);
+  const current = readJson(file);
+  fs.writeFileSync(file, JSON.stringify({ ...current, ...patch }, null, 2) + '\n', 'utf8');
 }
 
-export function writeConfig(root: string, config: Config): void {
-  const data: ConfigOverrides = {
-    person: config.person,
-    file: path.relative(root, config.file).split(path.sep).join('/'),
-    categories: config.categories,
-  };
-  fs.writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify(data, null, 2) + '\n', 'utf8');
-}
+/** Configuración compartida (.hourlog.json): normalmente, solo las categorías. */
+export const updateStoredConfig = (root: string, patch: ConfigOverrides) => updateJson(root, CONFIG_FILE, patch);
+
+/** Configuración personal (.hourlog.local.json): nombre y archivo propios. No se versiona. */
+export const updateLocalConfig = (root: string, patch: Pick<ConfigOverrides, 'person' | 'file'>) =>
+  updateJson(root, LOCAL_CONFIG_FILE, patch);

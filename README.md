@@ -22,7 +22,8 @@ Comandos (paleta `Ctrl+Shift+P`, escribe «Hourlog»):
 | Confirmar / Rechazar propuestas de agentes | Revisa lo que han registrado los agentes |
 | Editar / Eliminar entrada | Iconos en *Últimas entradas* y clic derecho en las propuestas. Editar repite el formulario con los valores actuales (incluida la fecha); una propuesta sigue siendo propuesta. Solo se pueden tocar desde el panel las 15 más recientes; para las demás, abre el CSV |
 | Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` (nombre único, no sobrescribe informes anteriores) |
-| Configurar para agentes de IA | Crea `.hourlog.json`, `.hourlog/hourlog.js` y pregunta dónde escribir el bloque de instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Si el archivo existe, solo añade o actualiza el bloque y no toca el resto |
+| Fijar mi nombre | Guarda tu nombre en `.hourlog.local.json` (no se sube a Git); con él se llama tu CSV. También está en el panel, en «Persona: …». Si cambia, ofrece renombrar tu CSV actual |
+| Configurar para agentes de IA | Crea `.hourlog.json` (solo categorías), `.hourlog/hourlog.js` y pregunta dónde escribir el bloque de instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Si el archivo existe, solo añade o actualiza el bloque y no toca el resto |
 | Descartar cronómetro | Sin registrar nada, con confirmación. También en el panel y al pulsar «Parar» |
 
 ## El CSV
@@ -38,7 +39,14 @@ Un archivo por persona (por defecto `hourlog/entries/<persona>.csv`), separado p
 
 ## Configuración
 
-Ajustes `hourlog.person`, `hourlog.file` y `hourlog.categories`, o un `.hourlog.json` en la raíz del proyecto (lo crea «Configurar para agentes de IA»). Categorías por defecto: código, documentación, reunión, revisión, presentación, otra.
+Hay dos archivos en la raíz del proyecto:
+
+- **`.hourlog.json`** es compartido y se sube a Git. Solo lleva las `categories`, para que todo el equipo use la misma lista. Lo crea «Configurar para agentes de IA».
+- **`.hourlog.local.json`** es personal y **no se sube** (se añade solo al `.gitignore`). Lleva tu `person`, que da nombre a tu CSV, y opcionalmente `file`. Lo crea «Fijar mi nombre» y lo leen tanto la extensión como la CLI de los agentes, así que ambas escriben siempre en el mismo CSV. Sin él, el nombre sale de `git config user.name` o del usuario del sistema, y el panel avisa.
+
+Los ajustes `hourlog.file` y `hourlog.categories` también existen, pero la CLI de los agentes no los lee. Categorías por defecto: código, documentación, reunión, revisión, presentación, otra.
+
+**Qué subir a Git:** los CSV de `hourlog/entries/`, `.hourlog.json`, `.hourlog/hourlog.js` y `AGENTS.md` o `CLAUDE.md`. **No** `.hourlog/timer.json` (el cronómetro en marcha) ni `.hourlog.local.json`; la extensión los añade al `.gitignore`. En GitLab o cualquier otro alojamiento es igual, porque `.gitignore` es de Git.
 
 ## CLI para agentes
 

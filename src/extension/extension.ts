@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { loadConfig, updateStoredConfig, writeConfig, type Config } from '../core/config.ts';
+import { loadConfig, updateLocalConfig, updateStoredConfig, type Config } from '../core/config.ts';
+import { ensureGitignore } from '../core/gitignore.ts';
 import {
   appendEntry,
   isValidDate,
@@ -29,8 +30,8 @@ function getConfig(quiet = false): Config | undefined {
   }
   const s = vscode.workspace.getConfiguration('hourlog');
   try {
+    // El nombre no se lee de los ajustes de VS Code: la CLI de los agentes no los ve. Va en .hourlog.local.json.
     return loadConfig(folder.uri.fsPath, {
-      person: s.get<string>('person'),
       file: s.get<string>('file'),
       categories: s.get<string[]>('categories'),
     });
@@ -426,7 +427,9 @@ async function setupAgents(ctx: vscode.ExtensionContext) {
   const hourlogDir = path.join(config.root, '.hourlog');
   fs.mkdirSync(hourlogDir, { recursive: true });
   fs.copyFileSync(ctx.asAbsolutePath(path.join('dist', 'hourlog.js')), path.join(hourlogDir, 'hourlog.js'));
-  writeConfig(config.root, config);
+  // .hourlog.json es compartido: solo lleva las categorías. El nombre y el CSV personales van en .hourlog.local.json.
+  updateStoredConfig(config.root, { categories: config.categories });
+  const ignored = ensureGitignore(config.root);
 
   const written: string[] = [];
   const failed: string[] = [];
@@ -440,10 +443,52 @@ async function setupAgents(ctx: vscode.ExtensionContext) {
   }
   if (written.length) {
     vscode.window.showInformationMessage(
-      `Hourlog: creados .hourlog.json y .hourlog/hourlog.js, e instrucciones en ${written.join(' y ')}.`,
+      `Hourlog: creados .hourlog.json y .hourlog/hourlog.js, e instrucciones en ${written.join(' y ')}.${ignored.length ? ' Añadido a .gitignore: ' + ignored.join(', ') + '.' : ''}`,
     );
   }
   if (failed.length) vscode.window.showErrorMessage(`Hourlog: ${failed.join(' ')}`);
+  // Sin un nombre fijado, tu CSV depende de Git o del sistema: se pide aquí, una vez.
+  if (config.personSource === 'git' || config.personSource === 'system') await setPerson(config);
+}
+
+/** Fija tu nombre en .hourlog.local.json (no se sube a Git). Con él se nombra tu CSV de horas. */
+async function setPerson(config: Config) {
+  const raw = await vscode.window.showInputBox({
+    title: 'Hourlog: tu nombre',
+    prompt: 'Con este nombre se llama tu CSV de horas. Se guarda en .hourlog.local.json, que no se sube a Git.',
+    value: config.person,
+    ignoreFocusOut: true,
+    validateInput: (v) => (!v.trim() ? 'El nombre no puede estar vacío' : v.trim().length > 60 ? 'Máximo 60 caracteres' : undefined),
+  });
+  const name = raw?.trim();
+  if (!name || (name === config.person && config.personSource === 'local')) return;
+  try {
+    updateLocalConfig(config.root, { person: name });
+    ensureGitignore(config.root);
+  } catch (e) {
+    vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
+    return;
+  }
+  // Tu CSV se llama como tú: si el nombre cambia, el panel pasaría a leer otro archivo. Se ofrece conservar lo registrado.
+  const after = getConfig(true);
+  if (after && after.file !== config.file && fs.existsSync(config.file) && !fs.existsSync(after.file)) {
+    const ok = await vscode.window.showWarningMessage(
+      `Tus horas están en ${path.basename(config.file)}`,
+      {
+        modal: true,
+        detail: `Con el nombre «${name}», Hourlog leerá ${path.basename(after.file)}, que aún no existe. ¿Renombro tu CSV actual para conservar tus entradas?`,
+      },
+      'Renombrar CSV',
+    );
+    if (ok) {
+      try {
+        fs.renameSync(config.file, after.file);
+      } catch (e) {
+        vscode.window.showErrorMessage(`Hourlog: no se pudo renombrar el CSV: ${(e as Error).message}`);
+      }
+    }
+  }
+  vscode.window.showInformationMessage(`Hourlog: tu nombre es ahora «${name}».`);
 }
 
 export function activate(ctx: vscode.ExtensionContext) {
@@ -572,6 +617,10 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.renameCategory', withConfig(renameCategory));
   reg('hourlog.deleteCategory', withConfig(deleteCategory));
   reg('hourlog.manageCategories', withConfig(manageCategories));
+  reg('hourlog.setPerson', withConfig(async (config) => {
+    await setPerson(config);
+    refreshPanels();
+  }));
   reg('hourlog.confirm', () => reviewProposals('confirmar'));
   reg('hourlog.reject', () => reviewProposals('rechazar'));
   reg('hourlog.refresh', () => refreshPanels());

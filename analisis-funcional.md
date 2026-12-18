@@ -83,7 +83,8 @@ Descartado en el diseño: columnas `issue` y `tarea` (demasiado específicas) y 
 
 | Archivo | Contenido | ¿Versionar? |
 | --- | --- | --- |
-| `.hourlog.json` | Configuración del proyecto: `person`, `file`, `categories`. | Sí |
+| `.hourlog.json` | Configuración **compartida** del proyecto: solo `categories`. Si un `.hourlog.json` antiguo lleva `person` o `file`, siguen funcionando, pero todo el equipo usaría ese CSV: conviene quitarlos. | Sí |
+| `.hourlog.local.json` | Configuración **personal**: `person` (tu nombre, con el que se llama tu CSV) y, opcionalmente, `file`. La leen la extensión y la CLI. | **No** (se añade al `.gitignore`) |
 | `.hourlog/hourlog.js` | CLI autocontenida para los agentes, copiada por «Configurar para agentes de IA». | Sí |
 | `.hourlog/timer.json` | Estado del cronómetro en marcha: `{"start": <epoch ms>}`. | **No** (estado local; añadir a `.gitignore`) |
 | `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` | Informes generados. | A criterio |
@@ -176,10 +177,12 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 
 | ID | Requisito | Tests |
 | --- | --- | --- |
-| RF-35 | Prioridad de configuración: ajustes de VS Code o flags de la CLI, luego `.hourlog.json` (se busca hacia arriba desde la carpeta de trabajo), luego valores por defecto. | sí |
-| RF-36 | Persona por defecto: `git config user.name` y, si no existe, el usuario del sistema. Archivo por defecto: `hourlog/entries/<persona>.csv`. | parcial |
+| RF-35 | Prioridad del **nombre**: flag `--person` de la CLI, luego `.hourlog.local.json`, luego `.hourlog.json`, luego `git config user.name` y, por último, el usuario del sistema. Prioridad del **CSV**: flag `--file` o ajuste `hourlog.file`, luego `.hourlog.local.json`, luego `.hourlog.json`, luego `hourlog/entries/<persona>.csv`. Las **categorías** son compartidas: ajuste `hourlog.categories`, luego `.hourlog.json`, luego las de por defecto; el archivo local no las lee. Los archivos se buscan hacia arriba desde la carpeta de trabajo. | sí |
+| RF-36 | Si no hay nombre fijado se usa Git o el usuario del sistema, pero el panel lo indica («tomado de Git · clic para fijarlo»). El nombre no se lee de ningún ajuste de VS Code, porque la CLI de los agentes no los ve; así la extensión y los agentes siempre coinciden. | sí |
 | RF-37 | «Configurar para agentes de IA» pregunta dónde escribir las instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Cancelar no modifica nada. | — |
-| RF-38 | Además copia la CLI a `.hourlog/hourlog.js` y crea `.hourlog.json`. | — |
+| RF-38 | Además copia la CLI a `.hourlog/hourlog.js` y escribe en `.hourlog.json` solo las categorías. | — |
+| RF-48 | **Fijar mi nombre** (comando y elemento «Persona: …» de la sección *Horas*): guarda el nombre en `.hourlog.local.json`. Si el nombre cambia y tu CSV por defecto cambia con él, ofrece renombrar el CSV actual para no perder las entradas. «Configurar para agentes de IA» lo pregunta si el nombre no estaba fijado. | parcial |
+| RF-49 | «Configurar para agentes de IA» y «Fijar mi nombre» añaden `.hourlog/timer.json` y `.hourlog.local.json` al `.gitignore` si el proyecto usa Git (hay `.git` o ya hay `.gitignore`). Solo añaden las líneas que faltan, sin duplicar ni tocar el resto, y respetan los saltos de línea del archivo. | sí |
 | RF-39 | Si el archivo de instrucciones existe, solo se añade o actualiza el bloque de Hourlog y no se toca el resto; es idempotente. Si hay una marca de inicio o fin sin pareja, no modifica el archivo y avisa. | — |
 | RF-40 | El bloque indica al agente: cerrar con `stop` cuando la persona inició el cronómetro; usar `add` solo si no hay cronómetro o la persona lo pide; no inventar duraciones; no editar los CSV a mano; no confirmar sus propias entradas; usar solo las categorías listadas. | — |
 | RF-41 | Sin carpeta abierta, la extensión avisa de que necesita una. Con varias carpetas, usa la primera. | — |
@@ -210,7 +213,7 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, editar, eliminar, renombrar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. La comprobación de posición y contenido (RF-44) evita editar la fila equivocada, pero no este caso. |
 | RNF-05 | Compatibilidad | VS Code 1.90 o superior. La CLI es un único archivo que se ejecuta con `node` (compilado para Node 18). Desarrollo y tests requieren Node 22.18 o superior. |
 | RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro) no depende de VS Code y lo comparten la extensión y la CLI. |
-| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 30 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
+| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 36 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
 | RNF-08 | Usabilidad | Interfaz en español. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
 | RNF-09 | Fiabilidad de errores | Los errores explican el motivo y qué hacer (por ejemplo, la categoría no válida lista las válidas). La CLI sale con código 1 en error. |
 | RNF-10 | Rendimiento | Cada refresco del panel lee los CSV completos. Previsto para archivos de cientos o pocos miles de filas; **no se ha medido**. |
@@ -255,7 +258,10 @@ Funcionalidad nueva y correcciones, por commit.
 | `3712ab7` | Corrección | Una marca de bloque sin pareja duplicaba el bloque; ahora se avisa y no se modifica el archivo. |
 | `ab6506f` | Nueva | Renombrar y eliminar categorías, con actualización de las entradas existentes. |
 | `523be89` | Nueva | Editar y eliminar entradas desde el panel, identificadas por posición y contenido. |
-| (sin commit) | Nueva | Estadísticas del equipo con interruptor «Solo yo» / «Equipo» y desglose por persona. |
+| `c70931d` | Nueva | Estadísticas del equipo con interruptor «Solo yo» / «Equipo» y desglose por persona. |
+| (sin commit) | Corrección | `.hourlog.json` guardaba `person` y `file`; al subirlo, todo el equipo habría registrado en el CSV de quien lo creó. Ahora es solo de categorías. |
+| (sin commit) | Nueva | Configuración personal en `.hourlog.local.json` (nombre y CSV), leída por la extensión y la CLI, y fuera de Git. Se elimina el ajuste `hourlog.person`. |
+| (sin commit) | Nueva | Fijar mi nombre, y entradas automáticas en `.gitignore`. |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -269,6 +275,8 @@ Funcionalidad nueva y correcciones, por commit.
 **Limitaciones**
 
 - Solo se usa la primera carpeta del espacio de trabajo.
+- Los ajustes `hourlog.file` y `hourlog.categories` de VS Code no los lee la CLI de los agentes; para el CSV propio usa `.hourlog.local.json`.
+- Un `.hourlog.json` antiguo con `file` fijado hace que cambiar el nombre no cambie el CSV: hay que quitar ese `file`.
 - En las estadísticas de equipo, el nombre de cada persona es el del archivo CSV (`ana.csv` es «ana»), y solo se suman los CSV de la carpeta del tuyo.
 - Un cronómetro que supera 24 h no se puede registrar tal cual: los minutos de la entrada no pueden pasar de 1440.
 - Desde el panel solo se pueden editar o eliminar las 15 entradas más recientes (las que muestra *Últimas entradas*) y las propuestas pendientes; para las demás hay que abrir el CSV.

@@ -72,6 +72,11 @@
         "category": "Hourlog"
       },
       {
+        "command": "hourlog.setPerson",
+        "title": "Fijar mi nombre",
+        "category": "Hourlog"
+      },
+      {
         "command": "hourlog.manageCategories",
         "title": "Gestionar categorías",
         "category": "Hourlog"
@@ -236,11 +241,6 @@
     "configuration": {
       "title": "Hourlog",
       "properties": {
-        "hourlog.person": {
-          "type": "string",
-          "default": "",
-          "description": "Nombre de la persona. Por defecto, git config user.name y, si no existe, el usuario del sistema."
-        },
         "hourlog.file": {
           "type": "string",
           "default": "",

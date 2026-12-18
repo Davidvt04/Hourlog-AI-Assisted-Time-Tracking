@@ -4,7 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { formatRow, parseCsv } from '../src/core/csv.ts';
-import { loadConfig, updateStoredConfig } from '../src/core/config.ts';
+import { loadConfig, updateLocalConfig, updateStoredConfig } from '../src/core/config.ts';
+import { ensureGitignore } from '../src/core/gitignore.ts';
 import { appendEntry, DEFAULT_CATEGORIES, isValidDate, listCsvFiles, readEntries, reassignCategory, updateEntries, updateEntryAt, type Entry } from '../src/core/entries.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
 import { buildStats, buildTeamStats } from '../src/core/stats.ts';
@@ -337,4 +338,83 @@ test('listCsvFiles: solo los .csv, ordenados; una carpeta que no existe da lista
   for (const f of ['luis.csv', 'ana.csv', 'notas.txt']) fs.writeFileSync(path.join(dir, f), '');
   assert.deepEqual(listCsvFiles(dir).map((f) => path.basename(f)), ['ana.csv', 'luis.csv']);
   assert.deepEqual(listCsvFiles(path.join(dir, 'no-existe')), []);
+});
+
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+
+test('config: el nombre sale de override > .hourlog.local.json > .hourlog.json > git/sistema', () => {
+  const root = tmpDir();
+  const none = loadConfig(root);
+  assert.ok(none.personSource === 'git' || none.personSource === 'system');
+
+  fs.writeFileSync(path.join(root, '.hourlog.json'), JSON.stringify({ person: 'Compartido' }));
+  assert.deepEqual([loadConfig(root).person, loadConfig(root).personSource], ['Compartido', 'shared']);
+
+  updateLocalConfig(root, { person: 'Ana Pérez' });
+  const local = loadConfig(root);
+  assert.deepEqual([local.person, local.personSource], ['Ana Pérez', 'local']);
+  assert.equal(path.basename(local.file), 'ana-perez.csv');
+
+  const over = loadConfig(root, { person: 'Flag' });
+  assert.deepEqual([over.person, over.personSource], ['Flag', 'override']);
+});
+
+test('config: basta .hourlog.local.json para fijar la raíz, y las categorías siguen siendo las compartidas', () => {
+  const root = tmpDir();
+  updateLocalConfig(root, { person: 'Ana' });
+  updateStoredConfig(path.join(root), { categories: ['a', 'b'] });
+  const sub = path.join(root, 'src', 'x');
+  fs.mkdirSync(sub, { recursive: true });
+  const c = loadConfig(sub);
+  assert.equal(c.root, root);
+  assert.equal(c.person, 'Ana');
+  assert.deepEqual(c.categories, ['a', 'b']);
+  // las categorías no se leen del archivo local
+  fs.writeFileSync(path.join(root, '.hourlog.local.json'), JSON.stringify({ person: 'Ana', categories: ['zzz'] }));
+  assert.deepEqual(loadConfig(root).categories, ['a', 'b']);
+});
+
+test('updateLocalConfig: conserva el resto de claves y rechaza un JSON roto', () => {
+  const root = tmpDir();
+  updateLocalConfig(root, { person: 'Ana' });
+  updateLocalConfig(root, { file: 'otro/ana.csv' });
+  const c = loadConfig(root);
+  assert.equal(c.person, 'Ana');
+  assert.equal(c.file, path.resolve(root, 'otro/ana.csv'));
+  fs.writeFileSync(path.join(root, '.hourlog.local.json'), '{roto');
+  assert.throws(() => updateLocalConfig(root, { person: 'X' }), /JSON válido/);
+});
+
+test('ensureGitignore: añade solo lo que falta, conserva el contenido y no duplica', () => {
+  const root = tmpDir();
+  assert.deepEqual(ensureGitignore(root), []); // sin Git ni .gitignore no hace nada
+  assert.equal(fs.existsSync(path.join(root, '.gitignore')), false);
+
+  fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n.hourlog.local.json');
+  assert.deepEqual(ensureGitignore(root), ['.hourlog/timer.json']);
+  const text = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  assert.match(text, /^node_modules\/\n\.hourlog\.local\.json\n/);
+  assert.equal(text.match(/\.hourlog\.local\.json/g)?.length, 1);
+  assert.deepEqual(ensureGitignore(root), []); // idempotente
+  assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), text);
+});
+
+test('ensureGitignore: con .git crea el archivo; respeta los saltos CRLF', () => {
+  const git = tmpDir();
+  fs.mkdirSync(path.join(git, '.git'));
+  assert.deepEqual(ensureGitignore(git), ['.hourlog/timer.json', '.hourlog.local.json']);
+  assert.match(fs.readFileSync(path.join(git, '.gitignore'), 'utf8'), /^# Hourlog/);
+
+  const crlf = tmpDir();
+  fs.writeFileSync(path.join(crlf, '.gitignore'), 'dist/\r\n');
+  ensureGitignore(crlf);
+  assert.equal(/[^\r]\n/.test(fs.readFileSync(path.join(crlf, '.gitignore'), 'utf8')), false);
+});
+
+test('cli add: usa el nombre de .hourlog.local.json sin depender de Git', () => {
+  const root = tmpDir();
+  updateLocalConfig(root, { person: 'Lucía Gómez' });
+  const r = cli(root, 'add', '--titulo', 'T', '--descripcion', 'D', '--minutos', '5');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.existsSync(path.join(root, 'hourlog', 'entries', 'lucia-gomez.csv')), true);
 });

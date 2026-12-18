@@ -22,7 +22,7 @@ Opciones de stop (cierra el cronómetro que la persona inició en VS Code):
 
 Opciones generales:
   --file RUTA   CSV a usar (por defecto, el de .hourlog.json)
-  --person NOMBRE
+  --person NOMBRE   (por defecto, el de .hourlog.local.json; si no existe, git user.name)
 
 Las entradas de este comando siempre se crean con con_agente=si y estado=propuesta:
 la persona debe confirmarlas desde la extensión. No edites el CSV a mano.`;

@@ -80,12 +80,12 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
     const config = this.getConfig();
     if (!config) return placeholder('Abre una carpeta para usar Hourlog');
     const { entries, errors } = readEntries(config.file, config.categories);
-    if (this.section === 'actions') return this.actions(entries, errors);
+    if (this.section === 'actions') return this.actions(config, entries, errors);
     if (this.section === 'recent') return this.recent(entries, errors.length > 0);
     return this.stats(config, entries);
   }
 
-  private actions(entries: Entry[], errors: string[]): Node[] {
+  private actions(config: Config, entries: Entry[], errors: string[]): Node[] {
     const start = this.timerStart();
     const items: Node[] = [];
     if (start) {
@@ -103,6 +103,20 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
     }
     items.push(node('Añadir entrada manual', { icon: 'add', command: 'hourlog.addManual' }));
     items.push(node('Gestionar categorías', { icon: 'tag', command: 'hourlog.manageCategories' }));
+    const unset = config.personSource === 'git' || config.personSource === 'system';
+    items.push(
+      node(`Persona: ${config.person}`, {
+        icon: 'account',
+        description:
+          config.personSource === 'local'
+            ? 'clic para cambiar'
+            : config.personSource === 'shared'
+              ? 'fijado en .hourlog.json · clic para fijar el tuyo'
+              : `${config.personSource === 'git' ? 'tomado de Git' : 'del sistema'} · clic para fijarlo`,
+        tooltip: `Tu CSV: ${path.relative(config.root, config.file)}${unset ? '\nEl nombre no está fijado: puede cambiar si cambia tu configuración de Git.' : ''}`,
+        command: 'hourlog.setPerson',
+      }),
+    );
 
     if (errors.length) {
       items.push(
