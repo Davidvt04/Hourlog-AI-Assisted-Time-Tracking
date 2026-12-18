@@ -198,6 +198,10 @@
           "when": "view == hourlog.panel"
         },
         {
+          "command": "hourlog.reportPdf",
+          "when": "view == hourlog.panel"
+        },
+        {
           "command": "hourlog.setupAgents",
           "when": "view == hourlog.panel"
         }
