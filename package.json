@@ -57,6 +57,11 @@
         "category": "Hourlog"
       },
       {
+        "command": "hourlog.addCategory",
+        "title": "Añadir categoría",
+        "category": "Hourlog"
+      },
+      {
         "command": "hourlog.confirm",
         "title": "Confirmar propuestas de agentes",
         "category": "Hourlog"
@@ -114,6 +119,14 @@
         {
           "id": "hourlog.panel",
           "name": "Horas"
+        },
+        {
+          "id": "hourlog.recent",
+          "name": "Últimas entradas"
+        },
+        {
+          "id": "hourlog.stats",
+          "name": "Estadísticas"
         }
       ]
     },

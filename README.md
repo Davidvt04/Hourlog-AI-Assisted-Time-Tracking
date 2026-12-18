@@ -3,7 +3,8 @@
 Registra tus horas, y las de tus agentes de IA, en un CSV por persona dentro de tu proyecto. Sin cuentas ni servicios externos.
 
 - **Cronómetro** en la barra de estado. Sobrevive a cerrar y reabrir el editor (se guarda en `.hourlog/timer.json`).
-- **Entrada manual** con los campos: título, descripción, referencia, categoría, con agente y minutos.
+- **Entrada manual** con los campos: fecha, título, descripción, referencia, categoría, con agente y minutos. La fecha se pregunta, así que puedes registrar días anteriores.
+- **Panel lateral** con tres secciones: *Horas* (acciones y propuestas pendientes), *Últimas entradas* (las 15 más recientes) y *Estadísticas* (hoy, semana, mes, total, % con agente, por categoría y por referencia).
 - **Agentes de IA**: registran con un pequeño CLI y sus entradas quedan como `propuesta`. Tú las confirmas o rechazas desde el editor; solo las confirmadas cuentan en el informe.
 - **Informe en Markdown** por persona, categoría y referencia.
 
@@ -15,7 +16,8 @@ Comandos (paleta `Ctrl+Shift+P`, escribe «Hourlog»):
 | --- | --- |
 | Iniciar / parar cronómetro | También con un clic en la barra de estado |
 | Iniciar cronómetro con retraso | «Empecé hace X minutos» |
-| Añadir entrada manual | Sin cronómetro |
+| Añadir entrada manual | Sin cronómetro; pregunta la fecha |
+| Añadir categoría | También desde el selector de categoría («Nueva categoría…»). Se guarda en `.hourlog.json` y se actualiza el bloque de `AGENTS.md` |
 | Confirmar / Rechazar propuestas de agentes | Revisa lo que han registrado los agentes |
 | Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` (nombre único, no sobrescribe informes anteriores) |
 | Configurar para agentes de IA | Crea `.hourlog.json`, `.hourlog/hourlog.js` y un bloque en `AGENTS.md` |

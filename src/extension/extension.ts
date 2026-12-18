@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { loadConfig, writeConfig, type Config } from '../core/config.ts';
-import { appendEntry, readEntries, updateEntries, type Entry } from '../core/entries.ts';
+import { loadConfig, updateStoredConfig, writeConfig, type Config } from '../core/config.ts';
+import { appendEntry, isValidDate, normalizeCategory, readEntries, updateEntries, type Entry } from '../core/entries.ts';
 import { buildReport } from '../core/report.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 import { HourlogPanel, type Node } from './panel.ts';
@@ -30,50 +30,106 @@ function getConfig(quiet = false): Config | undefined {
   }
 }
 
+const NEW_CATEGORY = '$(add) Nueva categoría…';
+
+/** Pide el nombre de una categoría nueva y la guarda. Devuelve el nombre, o undefined si se cancela o falla. */
+async function addCategory(config: Config): Promise<string | undefined> {
+  const raw = await vscode.window.showInputBox({
+    title: 'Hourlog: nueva categoría',
+    prompt: 'Nombre de la categoría',
+    ignoreFocusOut: true,
+    validateInput: (v) => {
+      const name = v.trim();
+      if (!name) return 'El nombre no puede estar vacío';
+      if (name.length > 40) return 'Máximo 40 caracteres';
+      if (normalizeCategory(name, config.categories)) return 'Esa categoría ya existe';
+      return undefined;
+    },
+  });
+  if (raw === undefined) return undefined;
+  const name = raw.trim();
+  const categories = [...config.categories, name];
+  try {
+    // .hourlog.json es lo que lee el CLI de los agentes; el ajuste de VS Code, si está en uso, tiene prioridad en la extensión.
+    updateStoredConfig(config.root, { categories });
+    const setting = vscode.workspace.getConfiguration('hourlog');
+    if (setting.get<string[]>('categories')?.length) {
+      await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
+    }
+    writeAgentsSnippet({ ...config, categories }, false); // mantiene al día la lista de AGENTS.md
+  } catch (e) {
+    vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
+    return undefined;
+  }
+  vscode.window.showInformationMessage(`Hourlog: categoría «${name}» añadida.`);
+  return name;
+}
+
 /** Pide al usuario los campos de una entrada. Devuelve undefined si cancela. */
 async function askEntry(
   config: Config,
   base: { fecha: string; minutos: number; inicio: string; fin: string },
+  opts: { askDate?: boolean } = {},
 ): Promise<Entry | undefined> {
+  const total = opts.askDate ? 7 : 6;
+  let step = 0;
+  const title = (name: string) => `Hourlog (${++step}/${total}): ${name}`;
+
+  let fecha = base.fecha;
+  if (opts.askDate) {
+    const input = await vscode.window.showInputBox({
+      title: title('fecha'),
+      prompt: 'Día en que trabajaste (AAAA-MM-DD)',
+      value: base.fecha,
+      ignoreFocusOut: true,
+      validateInput: (v) => (isValidDate(v.trim()) ? undefined : 'Usa el formato AAAA-MM-DD con una fecha real'),
+    });
+    if (input === undefined) return undefined;
+    fecha = input.trim();
+  }
   const titulo = await vscode.window.showInputBox({
-    title: 'Hourlog (1/6): título',
+    title: title('título'),
     prompt: 'Resumen corto de lo que hiciste',
     ignoreFocusOut: true,
     validateInput: (v) => (v.trim() ? undefined : 'El título es obligatorio'),
   });
   if (titulo === undefined) return undefined;
   const descripcion = await vscode.window.showInputBox({
-    title: 'Hourlog (2/6): descripción',
+    title: title('descripción'),
     prompt: 'Qué se hizo',
     ignoreFocusOut: true,
     validateInput: (v) => (v.trim() ? undefined : 'La descripción es obligatoria'),
   });
   if (descripcion === undefined) return undefined;
   const referencia = await vscode.window.showInputBox({
-    title: 'Hourlog (3/6): referencia (opcional)',
+    title: title('referencia (opcional)'),
     prompt: 'Issue, ticket, URL... Sirve para agrupar en el informe',
     ignoreFocusOut: true,
   });
   if (referencia === undefined) return undefined;
-  const categoria = await vscode.window.showQuickPick(config.categories, {
-    title: 'Hourlog (4/6): categoría',
+  let categoria = await vscode.window.showQuickPick([...config.categories, NEW_CATEGORY], {
+    title: title('categoría'),
     ignoreFocusOut: true,
   });
   if (categoria === undefined) return undefined;
+  if (categoria === NEW_CATEGORY) {
+    categoria = await addCategory(config);
+    if (categoria === undefined) return undefined;
+  }
   const agente = await vscode.window.showQuickPick(['No', 'Sí'], {
-    title: 'Hourlog (5/6): ¿has trabajado con un agente de IA?',
+    title: title('¿has trabajado con un agente de IA?'),
     ignoreFocusOut: true,
   });
   if (agente === undefined) return undefined;
   const minutos = await vscode.window.showInputBox({
-    title: 'Hourlog (6/6): minutos',
+    title: title('minutos'),
     value: String(base.minutos),
     ignoreFocusOut: true,
     validateInput: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 1440 ? undefined : 'Entero entre 1 y 1440'),
   });
   if (minutos === undefined) return undefined;
   return {
-    fecha: base.fecha,
+    fecha,
     minutos: Number(minutos),
     inicio: base.inicio,
     fin: base.fin,
@@ -88,7 +144,9 @@ async function askEntry(
 
 function save(config: Config, entry: Entry): boolean {
   try {
-    appendEntry(config.file, entry, config.categories);
+    // Se recarga la configuración: la categoría puede haberse creado mientras se rellenaba el formulario.
+    const fresh = getConfig(true) ?? config;
+    appendEntry(fresh.file, entry, fresh.categories);
     vscode.window.showInformationMessage(`Hourlog: ${entry.minutos} min registrados en ${path.basename(config.file)}.`);
     return true;
   } catch (e) {
@@ -171,6 +229,23 @@ ${SNIPPET_END}
 `;
 }
 
+/** Escribe el bloque de Hourlog en AGENTS.md. Si `create` es false, solo actualiza un bloque que ya exista. */
+function writeAgentsSnippet(config: Config, create: boolean) {
+  const agents = path.join(config.root, 'AGENTS.md');
+  const snippet = agentSnippet(config);
+  let text = fs.existsSync(agents) ? fs.readFileSync(agents, 'utf8') : '';
+  const start = text.indexOf(SNIPPET_START);
+  const end = text.indexOf(SNIPPET_END);
+  const hasBlock = start !== -1 && end > start;
+  if (!hasBlock && !create) return;
+  if (hasBlock) {
+    text = text.slice(0, start) + snippet.trimEnd() + text.slice(end + SNIPPET_END.length);
+  } else {
+    text = text ? text.replace(/\s*$/, '\n\n') + snippet : snippet;
+  }
+  fs.writeFileSync(agents, text, 'utf8');
+}
+
 async function setupAgents(ctx: vscode.ExtensionContext) {
   const config = getConfig();
   if (!config) return;
@@ -179,17 +254,7 @@ async function setupAgents(ctx: vscode.ExtensionContext) {
   fs.copyFileSync(ctx.asAbsolutePath(path.join('dist', 'hourlog.js')), path.join(hourlogDir, 'hourlog.js'));
   writeConfig(config.root, config);
 
-  const agents = path.join(config.root, 'AGENTS.md');
-  const snippet = agentSnippet(config);
-  let text = fs.existsSync(agents) ? fs.readFileSync(agents, 'utf8') : '';
-  const start = text.indexOf(SNIPPET_START);
-  const end = text.indexOf(SNIPPET_END);
-  if (start !== -1 && end > start) {
-    text = text.slice(0, start) + snippet.trimEnd() + text.slice(end + SNIPPET_END.length);
-  } else {
-    text = text ? text.replace(/\s*$/, '\n\n') + snippet : snippet;
-  }
-  fs.writeFileSync(agents, text, 'utf8');
+  writeAgentsSnippet(config, true);
   vscode.window.showInformationMessage(
     'Hourlog: creados .hourlog.json y .hourlog/hourlog.js, e instrucciones en AGENTS.md. Si usas CLAUDE.md, haz que lo importe o copia el bloque.',
   );
@@ -204,14 +269,19 @@ export function activate(ctx: vscode.ExtensionContext) {
     return config ? readTimer(config.root) : undefined;
   };
 
-  const panel = new HourlogPanel(() => getConfig(true), () => state()?.start);
-  ctx.subscriptions.push(vscode.window.registerTreeDataProvider('hourlog.panel', panel));
+  const sections = { 'hourlog.panel': 'actions', 'hourlog.recent': 'recent', 'hourlog.stats': 'stats' } as const;
+  const panels = Object.entries(sections).map(([viewId, section]) => {
+    const panel = new HourlogPanel(section, () => getConfig(true), () => state()?.start);
+    ctx.subscriptions.push(vscode.window.registerTreeDataProvider(viewId, panel));
+    return panel;
+  });
+  const refreshPanels = () => panels.forEach((p) => p.refresh());
 
   // Refresca el panel cuando cambia cualquier CSV (también cuando escribe un agente) o los ajustes.
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.csv');
-  watcher.onDidChange(() => panel.refresh());
-  watcher.onDidCreate(() => panel.refresh());
-  watcher.onDidDelete(() => panel.refresh());
+  watcher.onDidChange(() => refreshPanels());
+  watcher.onDidCreate(() => refreshPanels());
+  watcher.onDidDelete(() => refreshPanels());
   // Cuando un agente cierra el cronómetro con `hourlog stop`, el archivo desaparece: refresca la barra de estado.
   const timerWatcher = vscode.workspace.createFileSystemWatcher('**/.hourlog/timer.json');
   timerWatcher.onDidChange(() => render());
@@ -220,11 +290,11 @@ export function activate(ctx: vscode.ExtensionContext) {
   ctx.subscriptions.push(
     watcher,
     timerWatcher,
-    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('hourlog') && panel.refresh()),
+    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('hourlog') && refreshPanels()),
   );
 
   const render = () => {
-    panel.refresh();
+    panels[0].refresh(); // solo la sección de acciones muestra el cronómetro
     const s = state();
     if (s) {
       const mins = Math.floor((Date.now() - s.start) / 60000);
@@ -301,12 +371,16 @@ export function activate(ctx: vscode.ExtensionContext) {
   reg('hourlog.addManual', async () => {
     const config = getConfig();
     if (!config) return;
-    const entry = await askEntry(config, { fecha: dateOf(new Date()), minutos: 30, inicio: '', fin: '' });
+    const entry = await askEntry(config, { fecha: dateOf(new Date()), minutos: 30, inicio: '', fin: '' }, { askDate: true });
     if (entry) save(config, entry);
+  });
+  reg('hourlog.addCategory', async () => {
+    const config = getConfig();
+    if (config) await addCategory(config);
   });
   reg('hourlog.confirm', () => reviewProposals('confirmar'));
   reg('hourlog.reject', () => reviewProposals('rechazar'));
-  reg('hourlog.refresh', () => panel.refresh());
+  reg('hourlog.refresh', () => refreshPanels());
   const one = (action: 'confirmar' | 'rechazar') => (n?: Node) => {
     const config = getConfig();
     if (config && n?.entry) applyProposals(config, [n.entry], action);

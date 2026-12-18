@@ -82,6 +82,20 @@ export function loadConfig(start: string, overrides: ConfigOverrides = {}): Conf
   };
 }
 
+/** Cambia solo las claves indicadas de .hourlog.json, conservando el resto. Lo crea si no existe. */
+export function updateStoredConfig(root: string, patch: ConfigOverrides): void {
+  const configPath = path.join(root, CONFIG_FILE);
+  let stored: ConfigOverrides = {};
+  if (fs.existsSync(configPath)) {
+    try {
+      stored = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    } catch {
+      throw new Error(`${configPath} no es un JSON válido; corrígelo antes de modificarlo.`);
+    }
+  }
+  fs.writeFileSync(configPath, JSON.stringify({ ...stored, ...patch }, null, 2) + '\n', 'utf8');
+}
+
 export function writeConfig(root: string, config: Config): void {
   const data: ConfigOverrides = {
     person: config.person,

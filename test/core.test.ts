@@ -4,9 +4,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { formatRow, parseCsv } from '../src/core/csv.ts';
-import { loadConfig } from '../src/core/config.ts';
-import { appendEntry, DEFAULT_CATEGORIES, readEntries, updateEntries, type Entry } from '../src/core/entries.ts';
-import { buildReport } from '../src/core/report.ts';
+import { loadConfig, updateStoredConfig } from '../src/core/config.ts';
+import { appendEntry, DEFAULT_CATEGORIES, isValidDate, readEntries, updateEntries, type Entry } from '../src/core/entries.ts';
+import { buildReport, formatShort } from '../src/core/report.ts';
+import { buildStats } from '../src/core/stats.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
 import { spawnSync } from 'node:child_process';
 
@@ -170,4 +171,68 @@ test('cli stop: datos inválidos dejan el cronómetro en marcha', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /titulo/);
   assert.notEqual(readTimer(root), undefined);
+});
+
+test('isValidDate: rechaza fechas que no existen en el calendario', () => {
+  assert.equal(isValidDate('2026-12-18'), true);
+  assert.equal(isValidDate('2028-02-29'), true);
+  assert.equal(isValidDate('2026-02-29'), false);
+  assert.equal(isValidDate('2026-02-31'), false);
+  assert.equal(isValidDate('2026-13-01'), false);
+  assert.equal(isValidDate('18/12/2026'), false);
+  assert.equal(isValidDate(''), false);
+});
+
+test('formatShort: minutos u horas con minutos', () => {
+  assert.equal(formatShort(45), '45 min');
+  assert.equal(formatShort(60), '1 h 00 min');
+  assert.equal(formatShort(125), '2 h 05 min');
+});
+
+test('stats: hoy, semana (lunes a domingo), mes, total; las propuestas no cuentan', () => {
+  const now = new Date(2026, 11, 18, 12, 0); // viernes 18 de diciembre de 2026
+  const es = [
+    entry({ fecha: '2026-12-18', minutos: 60, categoria: 'código', referencia: 'B6', con_agente: 'si' }),
+    entry({ fecha: '2026-12-14', minutos: 30, categoria: 'reunión' }), // lunes de esta semana
+    entry({ fecha: '2026-12-13', minutos: 20, categoria: 'código' }), // domingo anterior: fuera de la semana
+    entry({ fecha: '2026-11-30', minutos: 10, categoria: 'código' }), // otro mes
+    entry({ fecha: '2026-12-18', minutos: 999, estado: 'propuesta' }),
+  ];
+  const st = buildStats(es, now);
+  assert.equal(st.today, 60);
+  assert.equal(st.week, 90);
+  assert.equal(st.month, 110);
+  assert.equal(st.total, 120);
+  assert.equal(st.withAgent, 60);
+  assert.equal(st.pending, 1);
+  assert.deepEqual(st.byCategory, [['código', 90], ['reunión', 30]]);
+  assert.deepEqual(Object.fromEntries(st.byReference), { B6: 60, '(sin referencia)': 60 });
+});
+
+test('stats: un domingo la semana empieza el lunes anterior', () => {
+  const sunday = new Date(2026, 11, 20, 9, 0);
+  const st = buildStats([entry({ fecha: '2026-12-14', minutos: 5 }), entry({ fecha: '2026-12-13', minutos: 7 })], sunday);
+  assert.equal(st.week, 5);
+});
+
+test('updateStoredConfig: cambia solo las categorías y conserva el resto', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  fs.writeFileSync(path.join(root, '.hourlog.json'), JSON.stringify({ person: 'Ana', file: 'x/ana.csv' }));
+  updateStoredConfig(root, { categories: [...cats, 'diseño'] });
+  const config = loadConfig(root);
+  assert.equal(config.person, 'Ana');
+  assert.deepEqual(config.categories, [...cats, 'diseño']);
+  // sin archivo previo lo crea
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  updateStoredConfig(empty, { categories: ['a'] });
+  assert.deepEqual(loadConfig(empty, { person: 'x' }).categories, ['a']);
+});
+
+test('cli add: acepta una categoría nueva guardada en .hourlog.json', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hourlog-'));
+  updateStoredConfig(root, { categories: [...cats, 'diseño'] });
+  const r = cli(root, 'add', '--titulo', 'T', '--descripcion', 'D', '--minutos', '5', '--categoria', 'Diseno', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), [...cats, 'diseño']);
+  assert.equal(entries[0].categoria, 'diseño');
 });

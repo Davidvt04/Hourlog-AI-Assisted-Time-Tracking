@@ -44,9 +44,18 @@ export function normalizeCategory(value: string, categories: string[]): string |
   return categories.find((c) => plain(c) === plain(value));
 }
 
+/** Fecha AAAA-MM-DD que existe de verdad en el calendario (rechaza 2026-02-31). */
+export function isValidDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d);
+  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d;
+}
+
 export function validateEntry(e: Entry, categories: string[]): string[] {
   const errors: string[] = [];
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.fecha) || Number.isNaN(Date.parse(e.fecha))) {
+  if (!isValidDate(e.fecha)) {
     errors.push(`fecha inválida "${e.fecha}" (formato AAAA-MM-DD)`);
   }
   if (!Number.isInteger(e.minutos) || e.minutos < 1 || e.minutos > 1440) {
