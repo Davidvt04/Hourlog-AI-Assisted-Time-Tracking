@@ -1,15 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { INSTRUCTION_FILES, writeAgentsSnippet } from '../core/agents.ts';
+import { categoryNameError, countCategory, moveEntries, saveCategoryList } from '../core/categories.ts';
 import { loadConfig, updateLocalConfig, updateStoredConfig, type Config } from '../core/config.ts';
 import { ensureGitignore } from '../core/gitignore.ts';
 import {
   appendEntry,
   isValidDate,
-  normalizeCategory,
-  listCsvFiles,
   readEntries,
-  reassignCategory,
   updateEntries,
   updateEntryAt,
   type Entry,
@@ -44,62 +43,20 @@ function getConfig(quiet = false): Config | undefined {
 const SCOPE_KEY = 'hourlog.statsScope';
 const NEW_CATEGORY = '$(add) New category…';
 
-const MAX_CATEGORY = 40;
-
 /** Saves the category list where it is read: .hourlog.json (read by the CLI), the VS Code setting if it is in use, and the instruction files. */
 async function saveCategories(config: Config, categories: string[]): Promise<void> {
-  updateStoredConfig(config.root, { categories });
+  // If an instruction file cannot be updated, the categories are already saved: a warning is shown but nothing is cancelled.
+  const warnings = saveCategoryList(config, categories);
   // The VS Code setting, if in use, takes priority in the extension.
   const setting = vscode.workspace.getConfiguration('hourlog');
   if (setting.get<string[]>('categories')?.length) {
     await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
   }
-  // Keeps the list up to date in the instruction files that already have the block.
-  // If one fails, the categories are already saved: a warning is shown but nothing is cancelled.
-  for (const f of INSTRUCTION_FILES) {
-    try {
-      writeAgentsSnippet({ ...config, categories }, f, false);
-    } catch (e) {
-      vscode.window.showWarningMessage(`Hourlog: ${(e as Error).message}`);
-    }
-  }
+  for (const w of warnings) vscode.window.showWarningMessage(`Hourlog: ${w}`);
 }
 
-/** All the hours CSVs (one per person), which share the same category list. */
-function csvFiles(config: Config): string[] {
-  return listCsvFiles(path.dirname(config.file));
-}
-
-/** How many valid entries use the category, across all the CSVs. */
-function countCategory(config: Config, name: string): number {
-  return csvFiles(config).reduce(
-    (n, f) => n + readEntries(f, config.categories).entries.filter((e) => e.category === name).length,
-    0,
-  );
-}
-
-/** Moves the entries of one category to another in all the CSVs. Returns the files that could not be touched. */
-function moveEntries(config: Config, from: string, to: string): { moved: number; failed: string[] } {
-  let moved = 0;
-  const failed: string[] = [];
-  for (const f of csvFiles(config)) {
-    try {
-      moved += reassignCategory(f, config.categories, from, to);
-    } catch (e) {
-      failed.push(`${path.basename(f)}: ${(e as Error).message.replace(/\s*\n\s*/g, ' ')}`);
-    }
-  }
-  return { moved, failed };
-}
-
-const categoryNameCheck = (config: Config, current?: string) => (v: string) => {
-  const name = v.trim();
-  if (!name) return 'The name cannot be empty';
-  if (name.length > MAX_CATEGORY) return `At most ${MAX_CATEGORY} characters`;
-  const same = normalizeCategory(name, config.categories);
-  if (same && same !== current) return 'That category already exists';
-  return undefined;
-};
+const categoryNameCheck = (config: Config, current?: string) => (v: string) =>
+  categoryNameError(v, config.categories, current);
 
 /** Asks for the name of a new category and saves it. Returns the name, or undefined if cancelled or it fails. */
 async function addCategory(config: Config): Promise<string | undefined> {
@@ -353,68 +310,6 @@ function applyProposals(config: Config, targets: Entry[], action: 'confirm' | 'r
 
 const AGENT_PROMPT =
   'Close the Hourlog session: run `node .hourlog/hourlog.js stop --title "..." --description "..." --category "..."` with a title, a description and a category for what we did in this session. The timer computes the minutes.';
-
-const SNIPPET_START = '<!-- hourlog:start -->';
-const SNIPPET_END = '<!-- hourlog:end -->';
-
-function agentSnippet(config: Config): string {
-  return `${SNIPPET_START}
-## Time tracking (Hourlog)
-
-If the person started the Hourlog timer and asks you to close the session (or you finish the work), close it with:
-
-\`\`\`
-node .hourlog/hourlog.js stop --title "..." --description "..." --category "<category>" [--reference "..."]
-\`\`\`
-
-The minutes, date and times come from the timer: do not provide them. If the command says no timer is running, do not make one up: tell the person. Only in that case, or if they ask you to, record an estimate with:
-
-\`\`\`
-node .hourlog/hourlog.js add --title "..." --description "..." --minutes N --category "<category>" [--reference "..."]
-\`\`\`
-
-To check or start the timer:
-
-\`\`\`
-node .hourlog/hourlog.js status
-node .hourlog/hourlog.js start [--ago N]
-\`\`\`
-
-- \`status\` only reports. Run \`start\` only if the person asks you to; \`--ago N\` starts it N minutes ago. If one is already running, it fails: do not restart it or write \`.hourlog/timer.json\` by hand.
-- Never discard a timer on your own initiative. \`node .hourlog/hourlog.js cancel --confirm\` throws the running timer away without recording anything, and that time is lost: use it only if the person expressly asks you to. Without \`--confirm\` it refuses and tells you how much time would be lost.
-- Valid categories: ${config.categories.join(', ')}.
-- Do not edit the hours CSVs by hand: always use this command. If it fails, read the error and fix the data.
-- Your entries are saved as \`proposed\`; the person confirms them from VS Code. Do not confirm them yourself.
-- The time is an honest estimate of your part of the session; do not invent long durations.
-${SNIPPET_END}
-`;
-}
-
-/** Instruction files where the block can go. Claude Code reads CLAUDE.md; other agents, AGENTS.md. */
-const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'] as const;
-
-/**
- * Writes the Hourlog block into an instruction file. If `create` is false, it only updates a block
- * that already exists. Throws if the file has an unpaired Hourlog marker (it does not touch it).
- */
-function writeAgentsSnippet(config: Config, fileName: string, create: boolean) {
-  const file = path.join(config.root, fileName);
-  const snippet = agentSnippet(config);
-  let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const start = text.indexOf(SNIPPET_START);
-  const end = text.indexOf(SNIPPET_END);
-  if ((start === -1) !== (end === -1) || (start !== -1 && end < start)) {
-    throw new Error(`${fileName} has an unpaired Hourlog marker; fix it by hand. The file was not modified.`);
-  }
-  const hasBlock = start !== -1;
-  if (!hasBlock && !create) return;
-  if (hasBlock) {
-    text = text.slice(0, start) + snippet.trimEnd() + text.slice(end + SNIPPET_END.length);
-  } else {
-    text = text ? text.replace(/\s*$/, '\n\n') + snippet : snippet;
-  }
-  fs.writeFileSync(file, text, 'utf8');
-}
 
 async function setupAgents(ctx: vscode.ExtensionContext) {
   const config = getConfig();

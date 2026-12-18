@@ -530,6 +530,8 @@ test('cli: help and unknown commands', () => {
   assert.match(help.stdout, /hourlog start \[--ago N\]/);
   assert.match(help.stdout, /--title/);
   assert.match(help.stdout, /hourlog cancel --confirm/);
+  assert.match(help.stdout, /hourlog category remove/);
+  assert.match(help.stdout, /hourlog approve/);
   const unknown = cli(root, 'bogus');
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /unknown command "bogus"/);
@@ -577,4 +579,176 @@ test('cli start: when one is running, the error points to stop and to cancel --c
   assert.match(r.stderr, /"stop"/);
   assert.match(r.stderr, /cancel --confirm/);
   assert.match(r.stderr, /expressly asked/);
+});
+
+const csvOf = (root: string, person = 'ana') => path.join(root, 'hourlog', 'entries', `${person}.csv`);
+
+test('cli category list: prints the valid categories, one per line', () => {
+  const root = tmpDir();
+  const r = cli(root, 'category', 'list');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n'), [...cats]);
+});
+
+test('cli category add: saves it in .hourlog.json, refreshes the instruction block and rejects duplicates', () => {
+  const root = tmpDir();
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), '# Mine\n\n<!-- hourlog:start -->\nold\n<!-- hourlog:end -->\n\nAfter\n');
+  const r = cli(root, 'category', 'add', 'Design');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(loadConfig(root).categories, [...cats, 'Design']);
+  const md = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.match(md, /Valid categories: code, documentation, meeting, review, presentation, other, Design\./);
+  assert.match(md, /^# Mine/);
+  assert.match(md, /After\n$/);
+  assert.equal(fs.existsSync(path.join(root, 'CLAUDE.md')), false); // it only refreshes existing blocks
+
+  const dup = cli(root, 'category', 'add', 'design');
+  assert.equal(dup.status, 1);
+  assert.match(dup.stderr, /already exists/);
+  assert.equal(cli(root, 'category', 'add').status, 1);
+  assert.match(cli(root, 'category', 'add', '   ').stderr, /cannot be empty/);
+  assert.deepEqual(loadConfig(root).categories, [...cats, 'Design']);
+});
+
+test('cli category remove: refuses without --confirm, needs --move-to when it is used, and moves every person\'s entries', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root, 'ana'), entry({ title: 'A', category: 'review' }), cats);
+  appendEntry(csvOf(root, 'luis'), entry({ title: 'L', category: 'review' }), cats);
+  appendEntry(csvOf(root, 'luis'), entry({ title: 'M', category: 'code' }), cats);
+
+  const noMove = cli(root, 'category', 'remove', 'review', '--confirm');
+  assert.equal(noMove.status, 1);
+  assert.match(noMove.stderr, /used by 2 entries/);
+  assert.match(noMove.stderr, /--move-to/);
+
+  const noConfirm = cli(root, 'category', 'remove', 'review', '--move-to', 'code');
+  assert.equal(noConfirm.status, 1);
+  assert.match(noConfirm.stderr, /refusing to remove "review"/);
+  assert.match(noConfirm.stderr, /every person/);
+  assert.match(noConfirm.stderr, /--confirm/);
+  assert.ok(loadConfig(root).categories.includes('review'));
+
+  const bad = cli(root, 'category', 'remove', 'review', '--move-to', 'review', '--confirm');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /not one of the remaining categories/);
+
+  const ok = cli(root, 'category', 'remove', 'Review', '--move-to', 'Code', '--confirm');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /2 entries moved to "code"/);
+  const left = cats.filter((c) => c !== 'review');
+  assert.deepEqual(loadConfig(root).categories, left);
+  assert.deepEqual(readEntries(csvOf(root, 'ana'), left).entries.map((e) => e.category), ['code']);
+  assert.deepEqual(readEntries(csvOf(root, 'luis'), left).entries.map((e) => e.category), ['code', 'code']);
+});
+
+test('cli category remove: an unused category goes with --confirm only; unknown or last one fail', () => {
+  const root = tmpDir();
+  assert.match(cli(root, 'category', 'remove', 'other').stderr, /refusing to remove "other"/);
+  assert.match(cli(root, 'category', 'remove', 'other', '--move-to', 'code', '--confirm').stderr, /--move-to is not needed/);
+  assert.equal(cli(root, 'category', 'remove', 'other', '--confirm').status, 0);
+  assert.equal(loadConfig(root).categories.includes('other'), false);
+  assert.match(cli(root, 'category', 'remove', 'nope', '--confirm').stderr, /does not exist/);
+
+  const single = tmpDir();
+  updateStoredConfig(single, { categories: ['only'] });
+  assert.match(cli(single, 'category', 'remove', 'only', '--confirm').stderr, /at least one category must remain/);
+  assert.match(cli(single, 'category', 'sing').stderr, /category list/);
+});
+
+test('cli category remove: if a CSV cannot be updated, nothing is removed from the list', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root, 'ana'), entry({ category: 'review' }), cats);
+  fs.appendFileSync(csvOf(root, 'ana'), 'garbage\n');
+  const r = cli(root, 'category', 'remove', 'review', '--move-to', 'code', '--confirm');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /was not removed/);
+  assert.ok(loadConfig(root).categories.includes('review'));
+});
+
+test('cli proposals: lists only the pending ones with their row numbers', () => {
+  const root = tmpDir();
+  const none = cli(root, 'proposals', '--person', 'ana');
+  assert.match(none.stdout, /No proposals are pending/);
+  appendEntry(csvOf(root), entry({ title: 'Mine' }), cats);
+  appendEntry(csvOf(root), entry({ title: 'P1', status: 'proposed', with_agent: 'yes' }), cats);
+  appendEntry(csvOf(root), entry({ title: 'P2', status: 'proposed', with_agent: 'yes' }), cats);
+  const r = cli(root, 'proposals', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /2 pending proposals/);
+  assert.match(r.stdout, /row 2: .*"P1"/);
+  assert.match(r.stdout, /row 3: .*"P2"/);
+  assert.doesNotMatch(r.stdout, /Mine/);
+});
+
+test('cli approve: refuses without --confirm; with it confirms only that row', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root), entry({ title: 'P1', status: 'proposed', with_agent: 'yes' }), cats);
+  appendEntry(csvOf(root), entry({ title: 'P2', status: 'proposed', with_agent: 'yes' }), cats);
+  const before = fs.readFileSync(csvOf(root), 'utf8');
+
+  const no = cli(root, 'approve', '--row', '1', '--person', 'ana');
+  assert.equal(no.status, 1);
+  assert.match(no.stderr, /refusing to approve/);
+  assert.match(no.stderr, /"P1"/);
+  assert.equal(fs.readFileSync(csvOf(root), 'utf8'), before);
+
+  const ok = cli(root, 'approve', '--row', '1', '--confirm', '--person', 'ana');
+  assert.equal(ok.status, 0, ok.stderr);
+  const { entries } = readEntries(csvOf(root), cats);
+  assert.deepEqual(entries.map((e) => [e.title, e.status, e.with_agent]), [['P1', 'confirmed', 'yes'], ['P2', 'proposed', 'yes']]);
+
+  const again = cli(root, 'approve', '--row', '1', '--confirm', '--person', 'ana');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /not a proposal \(it is already confirmed\)/);
+});
+
+test('cli reject: refuses without --confirm; with it deletes only that proposal', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root), entry({ title: 'Keep' }), cats);
+  appendEntry(csvOf(root), entry({ title: 'Drop', status: 'proposed', with_agent: 'yes' }), cats);
+  const no = cli(root, 'reject', '--row', '2', '--person', 'ana');
+  assert.equal(no.status, 1);
+  assert.match(no.stderr, /refusing to reject \(delete\)/);
+  assert.equal(readEntries(csvOf(root), cats).entries.length, 2);
+  const ok = cli(root, 'reject', '--row', '2', '--confirm', '--person', 'ana');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(readEntries(csvOf(root), cats).entries.map((e) => e.title), ['Keep']);
+  assert.match(cli(root, 'reject', '--row', '1', '--confirm', '--person', 'ana').stderr, /not a proposal/); // confirmed ones are untouchable
+});
+
+test('cli approve --all: needs --confirm, skips confirmed entries and cannot be mixed with --row', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root), entry({ title: 'Done' }), cats);
+  appendEntry(csvOf(root), entry({ title: 'P1', status: 'proposed', with_agent: 'yes' }), cats);
+  appendEntry(csvOf(root), entry({ title: 'P2', status: 'proposed', with_agent: 'yes' }), cats);
+  const no = cli(root, 'approve', '--all', '--person', 'ana');
+  assert.equal(no.status, 1);
+  assert.match(no.stderr, /these 2 proposals/);
+  assert.match(cli(root, 'approve', '--all', '--row', '2', '--confirm', '--person', 'ana').stderr, /not both/);
+  const ok = cli(root, 'approve', '--all', '--confirm', '--person', 'ana');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /2 proposals approved/);
+  assert.deepEqual(readEntries(csvOf(root), cats).entries.map((e) => e.status), ['confirmed', 'confirmed', 'confirmed']);
+  assert.match(cli(root, 'approve', '--all', '--confirm', '--person', 'ana').stderr, /no proposals are pending/);
+});
+
+test('cli approve: bad or missing rows are explained and change nothing', () => {
+  const root = tmpDir();
+  appendEntry(csvOf(root), entry({ status: 'proposed', with_agent: 'yes' }), cats);
+  const before = fs.readFileSync(csvOf(root), 'utf8');
+  assert.match(cli(root, 'approve', '--confirm', '--person', 'ana').stderr, /say which proposal/);
+  for (const bad of ['0', '9', 'x', '1.5']) {
+    assert.match(cli(root, 'approve', `--row=${bad}`, '--confirm', '--person', 'ana').stderr, /--row must be a row number/, bad);
+  }
+  assert.equal(fs.readFileSync(csvOf(root), 'utf8'), before);
+});
+
+test('cli: the instruction block explains categories and proposals and forbids acting on its own', async () => {
+  const { agentSnippet } = await import('../src/core/agents.ts');
+  const text = agentSnippet({ categories: ['a', 'b'] });
+  for (const needle of ['category list', 'category add', 'category remove', 'proposals', 'approve --row N --confirm', 'reject --row N --confirm', 'Valid categories: a, b.']) {
+    assert.ok(text.includes(needle), needle);
+  }
+  assert.match(text, /Never approve or reject a proposal on your own initiative/);
+  assert.match(text, /Never run it with `--confirm` on your own initiative/);
 });

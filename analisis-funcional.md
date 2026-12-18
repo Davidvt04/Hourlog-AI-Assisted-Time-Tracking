@@ -122,6 +122,8 @@ La CLI se ejecuta con `node .hourlog/hourlog.js <comando>`. Siempre crea `with_a
 | RF-50 | `start [--ago N]` inicia el cronómetro (el mismo `.hourlog/timer.json` que usa la extensión); con `--ago N` empieza N minutos atrás (entero de 0 a 1440). Si ya hay uno en marcha, falla con un error claro que indica desde cuándo y no lo modifica; un `--ago` inválido tampoco crea nada. | sí |
 | RF-51 | `status` informa de si hay un cronómetro en marcha, desde qué hora y cuánto lleva. No modifica nada y sale con código 0 en ambos casos. | sí |
 | RF-52 | `cancel --confirm` descarta el cronómetro en marcha **sin registrar nada**; el tiempo se pierde. Sin `--confirm` se niega: no cambia nada y avisa de cuánto tiempo se perdería, desde qué hora corría y cómo confirmarlo. Si no hay cronómetro, falla aunque se dé `--confirm`. La CLI no puede comprobar que la persona lo pidió: es una convención que fija el bloque de instrucciones (RF-40). | sí |
+| RF-53 | **Categorías desde la CLI**, con los mismos efectos que en la interfaz: `category list` las muestra; `category add NAME` valida el nombre (no vacío, máx. 40, sin duplicar) y la añade; `category remove NAME [--move-to OTRA] --confirm` la elimina. Eliminar exige `--move-to` si alguna entrada la usa, mueve esas entradas **en el CSV de todas las personas**, no deja eliminar la última y, si algún CSV no se puede actualizar, no elimina nada. Sin `--confirm` se niega y explica qué cambiaría. Los tres actualizan `.hourlog.json` y el bloque de `AGENTS.md` y `CLAUDE.md` que ya exista. El ajuste `hourlog.categories`, si está en uso, tiene prioridad en la extensión y la CLI no lo lee. | sí |
+| RF-54 | **Propuestas desde la CLI:** `proposals` lista las propuestas de tu CSV con su número de fila (no modifica nada). `approve` y `reject` actúan sobre una fila (`--row N`) o sobre todas (`--all`) y **exigen `--confirm`**; sin él se niegan y muestran qué entradas afectarían. Solo actúan sobre propuestas de tu propio CSV (una confirmada no se puede aprobar ni rechazar por aquí), rechazar elimina la fila, y si la fila cambió desde que se listó no se toca nada (RF-44). `--confirm` equivale a «la persona lo ha aprobado expresamente»: la CLI no puede comprobarlo, es una convención que fija el bloque de instrucciones (RF-40). | sí |
 | RF-13 | Si no hay cronómetro en marcha, `stop` falla con un error claro (código de salida 1) y no escribe nada. | sí |
 | RF-14 | Si los datos de `stop` no son válidos, falla con el motivo y el cronómetro sigue en marcha para repetir el comando. El cronómetro solo se borra tras guardar con éxito. | sí |
 | RF-15 | `validate` comprueba el CSV y devuelve el número de entradas válidas o la lista de errores con su número de fila. | parcial |
@@ -189,7 +191,7 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RF-48 | **Set my name** (comando y elemento «Person: …» de la sección *Hours*): guarda el nombre en `.hourlog.local.json`. Si el nombre cambia y tu CSV por defecto cambia con él, ofrece renombrar el CSV actual para no perder las entradas. «Set up for AI agents» lo pregunta si el nombre no estaba fijado. | parcial |
 | RF-49 | «Set up for AI agents» y «Set my name» añaden `.hourlog/timer.json` y `.hourlog.local.json` al `.gitignore` si el proyecto usa Git (hay `.git` o ya hay `.gitignore`). Solo añaden las líneas que faltan, sin duplicar ni tocar el resto, y respetan los saltos de línea del archivo. | sí |
 | RF-39 | Si el archivo de instrucciones existe, solo se añade o actualiza el bloque de Hourlog y no se toca el resto; es idempotente. Si hay una marca de inicio o fin sin pareja, no modifica el archivo y avisa. | — |
-| RF-40 | El bloque indica al agente: cerrar con `stop` cuando la persona inició el cronómetro; iniciar el cronómetro con `start` solo si la persona lo pide, consultar con `status`, no escribir `timer.json` a mano y no descartar nunca un cronómetro por iniciativa propia (`cancel --confirm` solo si la persona lo pide expresamente); usar `add` solo si no hay cronómetro o la persona lo pide; no inventar duraciones; no editar los CSV a mano; no confirmar sus propias entradas; usar solo las categorías listadas. | — |
+| RF-40 | El bloque indica al agente: cerrar con `stop` cuando la persona inició el cronómetro; iniciar el cronómetro con `start` solo si la persona lo pide, consultar con `status`, no escribir `timer.json` a mano y no descartar nunca un cronómetro por iniciativa propia (`cancel --confirm` solo si la persona lo pide expresamente); usar `add` solo si no hay cronómetro o la persona lo pide; no inventar duraciones; no editar los CSV a mano; no aprobar ni rechazar propuestas por iniciativa propia (RF-54), ni quitar categorías por iniciativa propia (RF-53); añadir categorías solo si la persona lo pide o ninguna encaja; usar solo las categorías listadas. | sí |
 | RF-41 | Sin carpeta abierta, la extensión avisa de que necesita una. Con varias carpetas, usa la primera. | — |
 
 ## 5. Reglas de negocio
@@ -218,7 +220,7 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, editar, eliminar, renombrar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. La comprobación de posición y contenido (RF-44) evita editar la fila equivocada, pero no este caso. |
 | RNF-05 | Compatibilidad | VS Code 1.90 o superior. La CLI es un único archivo que se ejecuta con `node` (compilado para Node 18). Desarrollo y tests requieren Node 22.18 o superior. |
 | RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro) no depende de VS Code y lo comparten la extensión y la CLI. |
-| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 49 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
+| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 60 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
 | RNF-08 | Usabilidad | Interfaz en español. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
 | RNF-09 | Fiabilidad de errores | Los errores explican el motivo y qué hacer (por ejemplo, la categoría no válida lista las válidas). La CLI sale con código 1 en error. |
 | RNF-10 | Rendimiento | Cada refresco del panel lee los CSV completos. Previsto para archivos de cientos o pocos miles de filas; **no se ha medido**. |
@@ -231,11 +233,13 @@ src/
   core/        Lógica sin dependencia de VS Code
     csv.ts       Lectura y escritura RFC 4180
     entries.ts   Modelo, validación, añadir, reescribir, reasignar categoría
+    categories.ts  Validar, contar, mover y guardar categorías (extensión y CLI)
+    agents.ts    Bloque de instrucciones para agentes y su escritura en AGENTS.md / CLAUDE.md
     report.ts    Informe en Markdown y formato de tiempos
     stats.ts     Estadísticas (hoy, semana, mes, totales)
     config.ts    Carga y guardado de la configuración
     timer.ts     Cronómetro en .hourlog/timer.json
-  cli/cli.ts   Comandos add, stop y validate (se empaqueta como dist/hourlog.js)
+  cli/cli.ts   Comandos start, status, cancel, add, stop, validate, category y proposals/approve/reject (se empaqueta como dist/hourlog.js)
   extension/
     extension.ts  Comandos, barra de estado, categorías, configuración para agentes
     panel.ts      Las tres secciones del panel lateral
@@ -267,10 +271,11 @@ Funcionalidad nueva y correcciones, por commit.
 | `9595279` | Corrección | `.hourlog.json` guardaba `person` y `file`; al subirlo, todo el equipo habría registrado en el CSV de quien lo creó. Ahora es solo de categorías. |
 | `9595279` | Nueva | Configuración personal en `.hourlog.local.json` (nombre y CSV), leída por la extensión y la CLI, y fuera de Git. Se elimina el ajuste `hourlog.person`. |
 | `9595279` | Nueva | Set my name, y entradas automáticas en `.gitignore`. |
-| (sin commit) | Nueva | `hourlog start` y `hourlog status` en la CLI: el agente ya no tiene que escribir `timer.json` a mano, y `start` no reinicia un cronómetro en marcha. |
-| (sin commit) | Cambio | **Todo el plugin pasa a inglés**: interfaz, mensajes, CLI, bloque de instrucciones para agentes y README. También el formato de datos, sin compatibilidad con el anterior: columnas `date, minutes, start, end, title, description, reference, category, with_agent, status`; valores `yes`/`no` y `proposed`/`confirmed`; opciones de la CLI `--title`, `--description`, `--minutes`, `--date`, `--start`, `--end`, `--reference`, `--category`, `--ago`; categorías por defecto `code, documentation, meeting, review, presentation, other`; informes `report-…md`. Los CSV y los comandos en español dejan de funcionar y hay que migrarlos. |
-| (sin commit) | Nueva | `hourlog cancel --confirm`: el agente puede descartar un cronómetro, con condiciones: exige `--confirm`, informa del tiempo que se pierde y el bloque de instrucciones solo permite usarlo si la persona lo pide expresamente. El error de `start` ante un cronómetro en marcha ya lo menciona. |
-| (sin commit) | Corrección | Los errores de la línea de comandos (opción desconocida, valor ausente o que empieza por guion) se explican con claridad en lugar de mostrar los mensajes internos de Node. |
+| `e383c6b` | Nueva | `hourlog start` y `hourlog status` en la CLI: el agente ya no tiene que escribir `timer.json` a mano, y `start` no reinicia un cronómetro en marcha. |
+| `e383c6b` | Cambio | **Todo el plugin pasa a inglés**: interfaz, mensajes, CLI, bloque de instrucciones para agentes y README. También el formato de datos, sin compatibilidad con el anterior: columnas `date, minutes, start, end, title, description, reference, category, with_agent, status`; valores `yes`/`no` y `proposed`/`confirmed`; opciones de la CLI `--title`, `--description`, `--minutes`, `--date`, `--start`, `--end`, `--reference`, `--category`, `--ago`; categorías por defecto `code, documentation, meeting, review, presentation, other`; informes `report-…md`. Los CSV y los comandos en español dejan de funcionar y hay que migrarlos. |
+| `528bfd3` | Nueva | `hourlog cancel --confirm`: el agente puede descartar un cronómetro, con condiciones: exige `--confirm`, informa del tiempo que se pierde y el bloque de instrucciones solo permite usarlo si la persona lo pide expresamente. El error de `start` ante un cronómetro en marcha ya lo menciona. |
+| `e383c6b` | Corrección | Los errores de la línea de comandos (opción desconocida, valor ausente o que empieza por guion) se explican con claridad en lugar de mostrar los mensajes internos de Node. |
+| (sin commit) | Nueva | Los agentes pueden **gestionar categorías** (`category list/add/remove`) y **aprobar o rechazar propuestas** (`proposals`, `approve`, `reject`), siempre con `--confirm` para lo que no se puede deshacer y con instrucciones de hacerlo solo si la persona lo pide expresamente. Cambia el principio anterior de que el agente solo propone: ahora puede cerrar el ciclo, pero la aprobación sigue siendo de la persona por convención, no por mecanismo (ver §9). |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -284,6 +289,7 @@ Funcionalidad nueva y correcciones, por commit.
 **Limitaciones**
 
 - Solo se usa la primera carpeta del espacio de trabajo.
+- **El «con aprobación de la persona» de la CLI es una convención.** `--confirm` no prueba que la persona haya aprobado: un agente que ignore las instrucciones puede aprobar sus propias propuestas, quitar una categoría (y mover las entradas de todo el equipo) o descartar un cronómetro. Las barreras son el `--confirm` explícito, los mensajes de rechazo que muestran qué cambiaría y el bloque de instrucciones. Si se quisiera impedirlo de verdad, la aprobación tendría que pasar por la interfaz (por ejemplo, un código de un solo uso mostrado en VS Code).
 - No hay compatibilidad con el formato en español anterior: los CSV antiguos hay que migrarlos (cabecera y valores), y los proyectos configurados con la versión anterior deben ejecutar «Set up for AI agents» de nuevo, porque el bloque de instrucciones y la CLI usan las opciones antiguas.
 - Los ajustes `hourlog.file` y `hourlog.categories` de VS Code no los lee la CLI de los agentes; para el CSV propio usa `.hourlog.local.json`.
 - Un `.hourlog.json` antiguo con `file` fijado hace que cambiar el nombre no cambie el CSV: hay que quitar ese `file`.

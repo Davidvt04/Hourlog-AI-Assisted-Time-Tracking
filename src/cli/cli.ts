@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
+import { categoryNameError, countCategory, moveEntries, saveCategoryList } from '../core/categories.ts';
 import { loadConfig } from '../core/config.ts';
-import { appendEntry, readEntries, type Entry } from '../core/entries.ts';
+import { appendEntry, normalizeCategory, readEntries, updateEntries, updateEntryAt, type Entry } from '../core/entries.ts';
 import { formatShort } from '../core/report.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 
@@ -13,6 +14,12 @@ Usage:
   hourlog add --title "..." --description "..." --minutes N [options]
   hourlog stop --title "..." --description "..." [options]
   hourlog validate
+  hourlog category list
+  hourlog category add "name"
+  hourlog category remove "name" [--move-to "other"] --confirm
+  hourlog proposals
+  hourlog approve (--row N | --all) --confirm
+  hourlog reject (--row N | --all) --confirm
 
 Options of start (starts the timer, the same one the extension uses):
   --ago N   start N minutes ago (0 to 1440; default 0). Fails if one is already running.
@@ -22,6 +29,18 @@ status shows whether a timer is running and since when. It changes nothing.
 cancel --confirm discards the running timer WITHOUT recording anything; the time is lost.
   Use it only if the person has expressly asked you to. Without --confirm it refuses, changes
   nothing, and tells you how much time would be lost.
+
+category list shows the valid categories. category add adds one (use it only if the person asks, or
+  if none fits). category remove deletes one and ALSO changes the CSV of every person: the entries
+  that use it move to --move-to (required if any does). It cannot be undone, so it refuses without
+  --confirm; use --confirm only if the person expressly asked you to remove that category.
+  Both keep .hourlog.json and the AGENTS.md / CLAUDE.md blocks up to date.
+
+proposals lists the entries with status proposed in your CSV, with a row number. It changes nothing.
+approve confirms a proposal; reject deletes it (it cannot be undone). Both refuse without --confirm
+  and show you the entry. Use --confirm only after the person expressly told you, in this
+  conversation, to approve or reject it; never approve your own proposals on your own initiative.
+  --all applies to every proposal; use it only if the person asked for all of them.
 
 Options of add:
   --date YYYY-MM-DD   (default: today)
@@ -70,6 +89,9 @@ function parseCommandLine() {
         end: { type: 'string' },
         reference: { type: 'string' },
         category: { type: 'string' },
+        'move-to': { type: 'string' },
+        row: { type: 'string' },
+        all: { type: 'boolean' },
         file: { type: 'string' },
         person: { type: 'string' },
         confirm: { type: 'boolean' },
@@ -91,6 +113,109 @@ function parseCommandLine() {
   }
 }
 
+type Values = ReturnType<typeof parseCommandLine>['values'];
+type Cfg = ReturnType<typeof loadConfig>;
+
+function categoryCommand(config: Cfg, action: string | undefined, rawName: string | undefined, values: Values) {
+  const cats = config.categories;
+  if (action === 'list') return console.log(cats.join('\n'));
+  if (action !== 'add' && action !== 'remove') fail('use "category list", "category add NAME" or "category remove NAME".');
+  if (rawName === undefined) fail(`category ${action} needs the name of the category.`);
+  const name = rawName.trim();
+
+  if (action === 'add') {
+    const problem = categoryNameError(name, cats);
+    if (problem) fail(`${problem}: "${name}". Valid categories: ${cats.join(', ')}.`);
+    const warnings = saveCategoryList(config, [...cats, name]);
+    console.log(`Category "${name}" added. Valid categories: ${[...cats, name].join(', ')}.`);
+    for (const w of warnings) console.error(`Warning: ${w}`);
+    return;
+  }
+
+  const old = normalizeCategory(name, cats);
+  if (!old) fail(`category "${name}" does not exist. Valid categories: ${cats.join(', ')}.`);
+  if (cats.length <= 1) fail('at least one category must remain.');
+  const others = cats.filter((c) => c !== old);
+  const used = countCategory(config, old);
+  let target: string | undefined;
+  if (used > 0) {
+    if (values['move-to'] === undefined) {
+      fail(
+        `"${old}" is used by ${used} ${used === 1 ? 'entry' : 'entries'}. Say where they should go with --move-to (one of: ${others.join(', ')}). Nothing was changed.`,
+      );
+    }
+    target = normalizeCategory(values['move-to'], others);
+    if (!target) fail(`--move-to "${values['move-to']}" is not one of the remaining categories: ${others.join(', ')}.`);
+  } else if (values['move-to'] !== undefined) {
+    fail(`no entry uses "${old}", so --move-to is not needed.`);
+  }
+  if (!values.confirm) {
+    fail(
+      `refusing to remove "${old}": ${target ? `the ${used} ${used === 1 ? 'entry' : 'entries'} that use it, in the CSV of every person, would move to "${target}"; ` : 'no entry uses it; '}this cannot be undone. Nothing was changed. If the person expressly asked you to remove it, repeat the command with --confirm.`,
+    );
+  }
+  if (target) {
+    const { failed } = moveEntries(config, old, target);
+    if (failed.length) {
+      fail(`"${old}" was not removed because these files could not be updated: ${failed.join(' | ')}`);
+    }
+  }
+  const warnings = saveCategoryList(config, others);
+  console.log(
+    `Category "${old}" removed${target ? `; its ${used} ${used === 1 ? 'entry' : 'entries'} moved to "${target}"` : ''}. Valid categories: ${others.join(', ')}.`,
+  );
+  for (const w of warnings) console.error(`Warning: ${w}`);
+}
+
+const describe = (e: Entry) => `${e.date}, ${e.minutes} min, ${e.category}, "${e.title}"`;
+
+function proposalCommand(config: Cfg, command: 'proposals' | 'approve' | 'reject', values: Values) {
+  const { entries, errors } = readEntries(config.file, config.categories);
+  if (errors.length) fail(`${config.file}\n${errors.join('\n')}`);
+  const pending = entries.map((e, i) => ({ e, row: i + 1 })).filter((x) => x.e.status === 'proposed');
+
+  if (command === 'proposals') {
+    if (!pending.length) return console.log('No proposals are pending.');
+    console.log(`${pending.length} pending ${pending.length === 1 ? 'proposal' : 'proposals'} in ${config.file}:`);
+    for (const { e, row } of pending) console.log(`  row ${row}: ${describe(e)}`);
+    return;
+  }
+
+  if (values.all && values.row !== undefined) fail('use --row N or --all, not both.');
+  const verb = command === 'approve' ? 'approve' : 'reject (delete)';
+  let chosen: typeof pending;
+  if (values.all) {
+    chosen = pending;
+    if (!chosen.length) fail('no proposals are pending.');
+  } else {
+    if (values.row === undefined) fail(`say which proposal with --row N (see "proposals"), or use --all.`);
+    const row = Number(values.row);
+    if (!/^\d+$/.test(values.row) || row < 1 || row > entries.length) {
+      fail(`--row must be a row number from "proposals" (1 to ${entries.length}).`);
+    }
+    const found = pending.find((x) => x.row === row);
+    if (!found) fail(`row ${row} is not a proposal (it is already ${entries[row - 1].status}). Nothing was changed.`);
+    chosen = [found];
+  }
+
+  if (!values.confirm) {
+    fail(
+      `refusing to ${verb} ${chosen.length === 1 ? 'this proposal' : `these ${chosen.length} proposals`} without --confirm:\n${chosen.map((x) => `  row ${x.row}: ${describe(x.e)}`).join('\n')}\nNothing was changed. If the person expressly told you to ${command} ${chosen.length === 1 ? 'it' : 'them'}, repeat the command with --confirm.`,
+    );
+  }
+
+  if (values.all) {
+    const n = updateEntries(config.file, config.categories, (e) =>
+      e.status !== 'proposed' ? undefined : command === 'approve' ? { ...e, status: 'confirmed' } : null,
+    );
+    return console.log(`${n} ${n === 1 ? 'proposal' : 'proposals'} ${command === 'approve' ? 'approved' : 'rejected and deleted'}.`);
+  }
+  const { e, row } = chosen[0];
+  const done = updateEntryAt(config.file, config.categories, row - 1, e, command === 'approve' ? { ...e, status: 'confirmed' } : null);
+  if (!done) fail('the entry changed since it was listed. Nothing was changed; run "proposals" again.');
+  console.log(`Proposal row ${row} ${command === 'approve' ? 'approved' : 'rejected and deleted'}: ${describe(e)}.`);
+}
+
 function main() {
   const { values, positionals } = parseCommandLine();
   const command = positionals[0];
@@ -102,6 +227,11 @@ function main() {
     const { entries, errors } = readEntries(config.file, config.categories);
     if (errors.length) fail(`${config.file}\n${errors.join('\n')}`);
     return console.log(`OK: ${entries.length} valid ${entries.length === 1 ? 'entry' : 'entries'} in ${config.file}`);
+  }
+
+  if (command === 'category') return categoryCommand(config, positionals[1], positionals[2], values);
+  if (command === 'proposals' || command === 'approve' || command === 'reject') {
+    return proposalCommand(config, command, values);
   }
 
   if (command === 'status') {
