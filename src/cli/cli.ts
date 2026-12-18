@@ -30,7 +30,7 @@ Usage:
   hourlog validate
   hourlog list [--from DATE] [--to DATE] [--status S] [--team] [--json]
   hourlog stats [--team] [--json]
-  hourlog report [--print]
+  hourlog report [--from DATE] [--to DATE] [--format md|json|csv] [--detail] [--print]
   hourlog category list
   hourlog category add "name"
   hourlog category rename "old" "new"
@@ -58,6 +58,9 @@ stats shows today, this week (Monday to Sunday), this month, the total, the shar
 
 report writes the Markdown report of every person to hourlog/reports/report-DATE-TIME.md (a new
   file each time) and prints its path; --print also prints the content. Same report as VS Code.
+  It lists the proposed entries apart, uncounted, and points out what to review (no reference, overlaps...).
+  --from/--to (YYYY-MM-DD) limit it to a period. --format json or csv writes report-DATE-TIME.json or .csv
+  with the entries instead; --detail adds every confirmed entry with its description (Markdown only).
 
 category list shows the valid categories. category add adds one (use it only if the person asks, or
   if none fits). category remove deletes one and ALSO changes the CSV of every person: the entries
@@ -127,6 +130,8 @@ function parseCommandLine() {
         status: { type: 'string' },
         team: { type: 'boolean' },
         json: { type: 'boolean' },
+        format: { type: 'string' },
+        detail: { type: 'boolean' },
         print: { type: 'boolean' },
         all: { type: 'boolean' },
         file: { type: 'string' },
@@ -250,12 +255,17 @@ function loadScope(config: Cfg, team: boolean | undefined) {
   return { byPerson: { [name]: entries } as Record<string, Entry[]>, problems: errors.map((e) => `${path.basename(config.file)}: ${e}`) };
 }
 
-function listCommand(config: Cfg, values: Values) {
+function dateRange(values: Values) {
   const { from, to } = values;
   for (const [flag, v] of [['--from', from], ['--to', to]] as const) {
     if (v !== undefined && !isValidDate(v)) fail(`${flag} must be a real date as YYYY-MM-DD.`);
   }
   if (from && to && from > to) fail('--from is after --to.');
+  return { from, to };
+}
+
+function listCommand(config: Cfg, values: Values) {
+  const { from, to } = dateRange(values);
   const status = values.status ?? 'all';
   if (!['all', 'proposed', 'confirmed'].includes(status)) fail('--status must be proposed, confirmed or all.');
 
@@ -302,7 +312,9 @@ function statsCommand(config: Cfg, values: Values) {
 }
 
 function reportCommand(config: Cfg, values: Values) {
-  const report = writeReport(config);
+  const format = values.format ?? 'md';
+  if (format !== 'md' && format !== 'json' && format !== 'csv') fail('--format must be md, json or csv.');
+  const report = writeReport(config, new Date(), { ...dateRange(values), format, detail: values.detail });
   if (!report) fail('there are no hours CSVs yet, so there is nothing to report.');
   warnProblems(report.problems);
   console.log(`Report saved to ${report.file}`);

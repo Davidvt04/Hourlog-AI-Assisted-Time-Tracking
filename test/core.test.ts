@@ -19,7 +19,7 @@ import {
 } from '../src/core/entries.ts';
 import { ensureGitignore } from '../src/core/gitignore.ts';
 import { lockFileFor, withFileLock } from '../src/core/lock.ts';
-import { buildReport, formatShort } from '../src/core/report.ts';
+import { buildReport, buildReportCsv, buildReportJson, formatShort } from '../src/core/report.ts';
 import { buildStats, buildTeamStats } from '../src/core/stats.ts';
 import { readTeam, writeReport } from '../src/core/team.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
@@ -147,6 +147,109 @@ test('report: only counts the confirmed entries', () => {
   assert.match(md, /Total confirmed: \*\*1 h 30 min/);
   assert.match(md, /1 entry\(ies\) with status "proposed"/);
   assert.match(md, /\| B1 \|/);
+});
+
+test('report: header, percentages and the list of pending entries', () => {
+  const md = buildReport(
+    {
+      david: [
+        entry({ date: '2026-12-01', minutes: 60, reference: 'B1', with_agent: 'yes' }),
+        entry({ date: '2026-12-03', minutes: 180 }),
+        entry({ date: '2026-12-03', minutes: 45, title: 'Wait | see', status: 'proposed' }),
+      ],
+    },
+    { project: 'demo', now: new Date(2026, 11, 18, 9, 5) },
+  );
+  assert.match(md, /^# Hours log: demo/);
+  assert.match(md, /_Period: 2026-12-01 to 2026-12-03 · 2 day\(s\) with activity · generated on 2026-12-18 09:05_/);
+  assert.match(md, /with an AI agent: 1 h 00 min \(1\.00 h\) \(25\.0%\)/);
+  assert.match(md, /\| code \| 4 h 00 min \(4\.00 h\) \| 100\.0% \|/);
+  assert.match(md, /### Pending confirmation[\s\S]*\| david \| 2026-12-03 \| Wait \\\| see \| – \| 45 min \|/);
+});
+
+test('report: --from/--to keep only the entries of the period, pending ones included', () => {
+  const md = buildReport(
+    {
+      david: [
+        entry({ date: '2026-11-30', minutes: 600 }),
+        entry({ date: '2026-12-02', minutes: 60 }),
+        entry({ date: '2026-12-09', minutes: 600, status: 'proposed' }),
+      ],
+    },
+    { from: '2026-12-01', to: '2026-12-05' },
+  );
+  assert.match(md, /Period: 2026-12-01 to 2026-12-05/);
+  assert.match(md, /Total confirmed: \*\*1 h 00 min/);
+  assert.doesNotMatch(md, /Pending confirmation/);
+});
+
+test('report: hours by week, and the cross tables only when more than one person has hours', () => {
+  const one = buildReport({ ana: [entry({ date: '2026-12-02', minutes: 60 })] });
+  assert.match(one, /### By week \(starting Monday\)[\s\S]*\| 2026-11-30 \| 1 h 00 min/);
+  assert.doesNotMatch(one, /### Category by person/);
+
+  const md = buildReport({
+    ana: [
+      entry({ date: '2026-12-02', minutes: 60, category: 'code', reference: 'B1', with_agent: 'yes' }),
+      entry({ date: '2026-12-09', minutes: 30, category: 'meeting' }),
+    ],
+    luis: [entry({ date: '2026-12-02', minutes: 120, category: 'code', reference: 'B1' })],
+    eve: [entry({ minutes: 500, status: 'proposed' })],
+  });
+  assert.match(md, /\| 2026-12-07 \| 0 h 30 min/);
+  assert.match(md, /### Category by person\n\n\| \| ana \| luis \| Total \|/);
+  assert.match(md, /\| code \| 1 h 00 min \| 2 h 00 min \| 3 h 00 min \|/);
+  assert.match(md, /\| meeting \| 30 min \| – \| 30 min \|/);
+  assert.match(md, /### Reference by person[\s\S]*\| B1 \| 1 h 00 min \| 2 h 00 min \| 3 h 00 min \|/);
+  assert.match(md, /\| ana \| 1 h 00 min \| 30 min \| 66\.7% \|/);
+});
+
+test('report: points out entries without reference, unused categories, long days and overlaps', () => {
+  const md = buildReport(
+    {
+      ana: [
+        entry({ date: '2026-12-02', minutes: 60, start: '09:00', end: '10:00', title: 'A', reference: 'B1' }),
+        entry({ date: '2026-12-02', minutes: 60, start: '09:30', end: '10:30', title: 'B', reference: 'B1' }),
+        entry({ date: '2026-12-03', minutes: 11 * 60, title: 'Marathon', reference: 'B1' }),
+        entry({ date: '2026-12-04', minutes: 30, start: '10:00', end: '10:30', title: 'Fine', reference: 'B1' }),
+        entry({ date: '2026-12-04', minutes: 30, start: '10:30', end: '11:00', title: 'Next', reference: 'B1' }),
+      ],
+    },
+    { categories: ['code', 'meeting'] },
+  );
+  assert.match(md, /### To review\n\n- Categories with no hours in this period: meeting\./);
+  assert.match(md, /- ana has 11 h 00 min on 2026-12-03, more than 10 h in one day\./);
+  assert.match(md, /- ana, 2026-12-02: "A" \(09:00-10:00\) overlaps "B" \(09:30-10:30\)\./);
+  assert.doesNotMatch(md, /"Fine"[^\n]*overlaps/); // back to back is not an overlap
+  assert.doesNotMatch(md, /have no reference/);
+  assert.match(buildReport({ ana: [entry({ minutes: 5 })] }), /1 confirmed entry\(ies\) have no reference\./);
+  assert.doesNotMatch(buildReport({ ana: [entry({ reference: 'B1' })] }), /### To review/);
+  assert.match(md, /### Longest entries \(average: [^)]*over 5 entries\)[\s\S]*\| ana \| 2026-12-03 \| Marathon \| 11 h 00 min \|/);
+});
+
+test('report: --detail adds the chronological list with descriptions; JSON and CSV carry every entry', () => {
+  const people = {
+    ana: [entry({ date: '2026-12-03', title: 'Later', description: 'Second', reference: 'B2' })],
+    luis: [
+      entry({ date: '2026-12-02', title: 'First, with "quotes"', description: '', minutes: 20 }),
+      entry({ date: '2026-12-02', title: 'Maybe', status: 'proposed' }),
+    ],
+  };
+  assert.doesNotMatch(buildReport(people), /Detail of the entries/);
+  const md = buildReport(people, { detail: true });
+  assert.match(md, /## Detail of the entries\n\n- 2026-12-02 · luis · 20 min · code: \*\*First, with "quotes"\*\*\n- 2026-12-03 · ana · 30 min · code · B2: \*\*Later\*\* — Second\n/);
+  assert.doesNotMatch(md.split('## Detail')[1], /Maybe/);
+
+  const json = JSON.parse(buildReportJson(people, { project: 'demo', from: '2026-12-02' }));
+  assert.equal(json.total_minutes, 50);
+  assert.deepEqual(json.by_person, { ana: 30, luis: 20 });
+  assert.equal(json.entries.length, 3);
+  assert.equal(json.entries.find((e: { title: string }) => e.title === 'Maybe').status, 'proposed');
+
+  const rows = parseCsv(buildReportCsv(people)).filter((r) => r.length > 1);
+  assert.deepEqual(rows[0].slice(0, 3), ['person', 'date', 'minutes']);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[2][5], 'First, with "quotes"');
 });
 
 test('timer: write, read and delete; no file or garbage means no timer', () => {
@@ -860,6 +963,27 @@ test('cli report: writes a new file each time with everyone\'s hours, and --prin
   assert.doesNotMatch(r.stdout, /# Hours log/);
   assert.match(cli(root, 'report', '--print', '--person', 'ana').stdout, /# Hours log/);
   assert.match(cli(tmpDir(), 'report').stderr, /no hours CSVs yet/);
+});
+
+test('cli report: --format json and csv write a file with that extension; --detail adds the list', () => {
+  const root = teamProject();
+  const j = cli(root, 'report', '--format', 'json', '--print', '--person', 'ana');
+  assert.equal(j.status, 0, j.stderr);
+  assert.match(/Report saved to (.+)/.exec(j.stdout)?.[1].trim() ?? '', /\.json$/);
+  assert.equal(JSON.parse(j.stdout.slice(j.stdout.indexOf('{'))).total_minutes, 135);
+  const c = cli(root, 'report', '--format', 'csv', '--person', 'ana');
+  assert.match(/Report saved to (.+)/.exec(c.stdout)?.[1].trim() ?? '', /\.csv$/);
+  assert.match(cli(root, 'report', '--detail', '--print', '--person', 'ana').stdout, /## Detail of the entries/);
+  assert.match(cli(root, 'report', '--format', 'pdf', '--person', 'ana').stderr, /--format must be md, json or csv/);
+});
+
+test('cli report: --from/--to limit the period and are validated like in list', () => {
+  const root = teamProject();
+  const r = cli(root, 'report', '--print', '--from', '2026-01-01', '--to', '2026-01-31', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Total confirmed: \*\*1 h 00 min/);
+  assert.match(cli(root, 'report', '--from', 'nope', '--person', 'ana').stderr, /--from must be a real date/);
+  assert.match(cli(root, 'report', '--from', '2026-02-01', '--to', '2026-01-01', '--person', 'ana').stderr, /--from is after --to/);
 });
 
 test('team: writeReport never overwrites, and lists ignored rows; readTeam names people by their CSV', () => {
