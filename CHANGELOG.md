@@ -17,7 +17,15 @@ Earlier versions (0.1.x and 0.2.x) were internal and were never published, so th
 ### Side panel
 - Three sections: *Hours* (actions and pending proposals), *Recent entries* and *Statistics* (today, this week, this month, total, share done with an AI agent, and breakdown by category and reference).
 - A switch between your own statistics and the team's, which adds a breakdown by person.
-- Markdown report by person, category and reference, saved with a unique name so it never overwrites an earlier one.
+
+### Reports
+- By person, category and reference, as Markdown or PDF (with the Hourlog logo), saved in `hourlog/reports/` with a unique name so it never overwrites an earlier one.
+- Reports cover any period: all the time, this month, last month or a custom range. The CLI takes `--from` and `--to` (YYYY-MM-DD).
+- Totals by week (starting Monday) and, for teams, *Category by person* and *Reference by person* cross tables.
+- A *To review* list of warnings: confirmed entries with no reference, overlapping entries of the same person on the same day, and proposals still waiting for confirmation.
+- Optional detail of every confirmed entry with its description (`--detail` in the CLI; asked for in the panel).
+- The PDF is generated from the panel's menu ("Generate report (PDF)") and offers to open the file.
+- `report --format json|csv` writes the entries as machine-readable JSON (with totals and warnings) or CSV, next to the Markdown output.
 
 ### AI agents
 - A small command line tool (`.hourlog/hourlog.js`) that agents use to record time. What they record is saved as `proposed` and only counts once you confirm it.
