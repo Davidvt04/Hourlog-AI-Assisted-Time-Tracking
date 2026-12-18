@@ -1,0 +1,57 @@
+# Hourlog: AI-Assisted Time Tracking
+
+Registra tus horas, y las de tus agentes de IA, en un CSV por persona dentro de tu proyecto. Sin cuentas ni servicios externos.
+
+- **Cronómetro** en la barra de estado. Sobrevive a cerrar y reabrir el editor.
+- **Entrada manual** con los campos: título, descripción, referencia, categoría, con agente y minutos.
+- **Agentes de IA**: registran con un pequeño CLI y sus entradas quedan como `propuesta`. Tú las confirmas o rechazas desde el editor; solo las confirmadas cuentan en el informe.
+- **Informe en Markdown** por persona, categoría y referencia.
+
+## Uso
+
+Comandos (paleta `Ctrl+Shift+P`, escribe «Hourlog»):
+
+| Comando | Qué hace |
+| --- | --- |
+| Iniciar / parar cronómetro | También con un clic en la barra de estado |
+| Iniciar cronómetro con retraso | «Empecé hace X minutos» |
+| Añadir entrada manual | Sin cronómetro |
+| Confirmar / Rechazar propuestas de agentes | Revisa lo que han registrado los agentes |
+| Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD.md` |
+| Configurar para agentes de IA | Crea `.hourlog.json`, `.hourlog/hourlog.js` y un bloque en `AGENTS.md` |
+
+## El CSV
+
+Un archivo por persona (por defecto `hourlog/entries/<persona>.csv`), separado por comas, UTF-8, formato RFC 4180.
+
+`fecha, minutos, inicio, fin, titulo, descripcion, referencia, categoria, con_agente, estado`
+
+- `fecha` AAAA-MM-DD; `inicio`/`fin` HH:MM (opcionales); `con_agente` `si`/`no`; `estado` `propuesta`/`confirmada`.
+- La extensión solo añade filas al final; únicamente reescribe el archivo al confirmar o rechazar.
+
+**Excel en español** espera `;` y con doble clic mete todo en una columna. Ábrelo con *Datos → Desde texto/CSV*. Google Sheets, LibreOffice y GitHub lo leen directamente.
+
+## Configuración
+
+Ajustes `hourlog.person`, `hourlog.file` y `hourlog.categories`, o un `.hourlog.json` en la raíz del proyecto (lo crea «Configurar para agentes de IA»). Categorías por defecto: código, documentación, reunión, revisión, presentación, otra.
+
+## CLI para agentes
+
+```
+node .hourlog/hourlog.js add --titulo "..." --descripcion "..." --minutos 45 --categoria código --referencia B6
+node .hourlog/hourlog.js validate
+```
+
+El CLI siempre crea `con_agente=si` y `estado=propuesta`, y valida los datos antes de escribir.
+
+## Desarrollo
+
+```
+npm install
+npm run typecheck && npm test
+npm run build      # genera dist/
+npm run package    # genera el .vsix
+```
+
+Requiere Node 22.18 o superior (los tests ejecutan TypeScript directamente).
+Antes de publicar: cambiar `publisher` en `package.json` y decidir la licencia.

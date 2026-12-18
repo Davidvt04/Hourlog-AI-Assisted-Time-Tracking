@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.vsix
+
+# datos de prueba generados al usar la extensión sobre este mismo proyecto
+.hourlog/
+hourlog/

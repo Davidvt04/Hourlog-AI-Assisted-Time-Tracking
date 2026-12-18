@@ -1,0 +1,12 @@
+src/**
+test/**
+node_modules/**
+tsconfig.json
+esbuild.mjs
+analisis-requisitos-y-registro-de-horas.md
+*.vsix
+.gitignore
+.hourlog.json
+.hourlog/**
+hourlog/**
+AGENTS.md
