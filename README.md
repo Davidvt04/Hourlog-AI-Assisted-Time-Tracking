@@ -103,5 +103,5 @@ npm run build      # generates dist/
 npm run package    # generates the .vsix
 ```
 
-Requires Node 22.18 or later (the tests run TypeScript directly).
+Requires Node 22.18 or later (the tests run TypeScript directly). The CI workflow (`.github/workflows/ci.yml`) runs the type check, the tests, the build and the packaging on Linux and Windows for every push to `main` and every pull request; it can also be started by hand from the Actions tab.
 Before publishing: change `publisher` in `package.json` and decide on a license.
