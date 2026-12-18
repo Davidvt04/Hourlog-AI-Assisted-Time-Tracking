@@ -6,6 +6,7 @@ import { buildStats } from '../core/stats.ts';
 
 export class Node extends vscode.TreeItem {
   entry?: Entry;
+  index?: number; // posición de la entrada en el CSV (entre las válidas), para editarla o borrarla
   children?: Node[];
 }
 
@@ -17,6 +18,7 @@ interface NodeOpts {
   contextValue?: string;
   children?: Node[];
   entry?: Entry;
+  index?: number;
   collapsibleState?: vscode.TreeItemCollapsibleState;
   icon?: string;
   command?: string;
@@ -29,6 +31,7 @@ function node(label: string, opts: NodeOpts = {}): Node {
   n.contextValue = opts.contextValue;
   n.children = opts.children;
   n.entry = opts.entry;
+  n.index = opts.index;
   if (opts.icon) n.iconPath = new vscode.ThemeIcon(opts.icon);
   if (opts.command) n.command = { command: opts.command, title: label };
   return n;
@@ -103,7 +106,7 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
       );
     }
 
-    const proposals = entries.filter((e) => e.estado === 'propuesta');
+    const proposals = entries.map((e, index) => ({ e, index })).filter(({ e }) => e.estado === 'propuesta');
     items.push(
       node('Propuestas de agentes', {
         icon: 'inbox',
@@ -111,13 +114,14 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
         collapsibleState: proposals.length
           ? vscode.TreeItemCollapsibleState.Expanded
           : vscode.TreeItemCollapsibleState.None,
-        children: proposals.map((e) =>
+        children: proposals.map(({ e, index }) =>
           node(e.titulo, {
             icon: 'sparkle',
             description: `${e.minutos} min · ${e.fecha}`,
             tooltip: `${e.descripcion}\n\n${e.categoria}${e.referencia ? ' · ' + e.referencia : ''}`,
             contextValue: 'proposal',
             entry: e,
+            index,
           }),
         ),
       }),
@@ -131,12 +135,14 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
       .map((e, i) => ({ e, i }))
       .filter(({ e }) => e.estado === 'confirmada')
       .sort((a, b) => (a.e.fecha === b.e.fecha ? b.i - a.i : a.e.fecha < b.e.fecha ? 1 : -1))
-      .slice(0, RECENT_LIMIT)
-      .map(({ e }) => e);
+      .slice(0, RECENT_LIMIT);
     if (!list.length) return placeholder(hasErrors ? 'Hay filas con errores en el CSV' : 'Todavía no hay entradas confirmadas');
-    return list.map((e) =>
+    return list.map(({ e, i }) =>
       node(e.titulo, {
         icon: e.con_agente === 'si' ? 'sparkle' : 'account',
+        contextValue: 'entry',
+        entry: e,
+        index: i,
         description: `${formatShort(e.minutos)} · ${e.fecha}`,
         tooltip: `${e.descripcion}\n\n${e.categoria}${e.referencia ? ' · ' + e.referencia : ''}${e.inicio ? `\n${e.inicio}-${e.fin}` : ''}`,
       }),

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import { formatRow, parseCsv } from '../src/core/csv.ts';
 import { loadConfig, updateStoredConfig } from '../src/core/config.ts';
-import { appendEntry, DEFAULT_CATEGORIES, isValidDate, readEntries, reassignCategory, updateEntries, type Entry } from '../src/core/entries.ts';
+import { appendEntry, DEFAULT_CATEGORIES, isValidDate, readEntries, reassignCategory, updateEntries, updateEntryAt, type Entry } from '../src/core/entries.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
 import { buildStats } from '../src/core/stats.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
@@ -249,4 +249,60 @@ test('reassignCategory: mueve las filas de una categoría a otra y deja el resto
   assert.deepEqual(entries.map((e) => e.categoria), ['documentación', 'código', 'documentación']);
   assert.equal(entries[1].estado, 'propuesta');
   assert.equal(reassignCategory(path.join(os.tmpdir(), 'no-existe.csv'), cats, 'a', 'b'), 0);
+});
+
+test('updateEntryAt: edita solo la fila de esa posición aunque haya filas idénticas', () => {
+  const file = tmpFile();
+  for (const t of ['A', 'B', 'B']) appendEntry(file, entry({ titulo: t }), cats);
+  const before = readEntries(file, cats).entries;
+  assert.equal(updateEntryAt(file, cats, 2, before[2], { ...before[2], titulo: 'Editada', minutos: 99 }), true);
+  const after = readEntries(file, cats).entries;
+  assert.deepEqual(after.map((e) => e.titulo), ['A', 'B', 'Editada']);
+  assert.equal(after[2].minutos, 99);
+});
+
+test('updateEntryAt: eliminar con null quita solo esa fila y conserva el estado de las demás', () => {
+  const file = tmpFile();
+  appendEntry(file, entry({ titulo: 'A', estado: 'propuesta' }), cats);
+  appendEntry(file, entry({ titulo: 'B' }), cats);
+  const before = readEntries(file, cats).entries;
+  assert.equal(updateEntryAt(file, cats, 0, before[0], null), true);
+  const after = readEntries(file, cats).entries;
+  assert.deepEqual(after.map((e) => e.titulo), ['B']);
+});
+
+test('updateEntryAt: si la fila cambió desde que se mostró, no toca nada y devuelve false', () => {
+  const file = tmpFile();
+  appendEntry(file, entry({ titulo: 'A' }), cats);
+  appendEntry(file, entry({ titulo: 'B' }), cats);
+  const shown = readEntries(file, cats).entries; // lo que ve el panel
+  updateEntries(file, cats, (e) => (e.titulo === 'A' ? null : undefined)); // otro proceso borra la fila 0
+  const text = fs.readFileSync(file, 'utf8');
+  assert.equal(updateEntryAt(file, cats, 1, shown[1], null), false); // la posición 1 ya no existe
+  assert.equal(updateEntryAt(file, cats, 0, shown[1], { ...shown[1], titulo: 'X' }), true); // 'B' ahora está en 0
+  assert.equal(updateEntryAt(file, cats, 0, shown[0], null), false); // 'A' ya no está
+  assert.notEqual(fs.readFileSync(file, 'utf8'), text);
+  assert.deepEqual(readEntries(file, cats).entries.map((e) => e.titulo), ['X']);
+});
+
+test('updateEntryAt: datos inválidos o archivo con errores lanzan y no modifican el archivo', () => {
+  const file = tmpFile();
+  appendEntry(file, entry({ titulo: 'A' }), cats);
+  const [a] = readEntries(file, cats).entries;
+  const text = fs.readFileSync(file, 'utf8');
+  assert.throws(() => updateEntryAt(file, cats, 0, a, { ...a, fecha: '2026-02-31' }), /fecha/);
+  assert.throws(() => updateEntryAt(file, cats, 0, a, { ...a, titulo: '  ' }), /titulo/);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+  fs.appendFileSync(file, 'basura,x\n');
+  assert.throws(() => updateEntryAt(file, cats, 0, a, null), /errores/);
+});
+
+test('updateEntryAt: la edición recorta textos y normaliza la categoría', () => {
+  const file = tmpFile();
+  appendEntry(file, entry({ titulo: 'A' }), cats);
+  const [a] = readEntries(file, cats).entries;
+  updateEntryAt(file, cats, 0, a, { ...a, titulo: '  Nuevo  ', categoria: 'Documentacion' });
+  const [b] = readEntries(file, cats).entries;
+  assert.equal(b.titulo, 'Nuevo');
+  assert.equal(b.categoria, 'documentación');
 });

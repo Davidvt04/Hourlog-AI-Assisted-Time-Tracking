@@ -118,6 +118,18 @@
         "title": "Rechazar propuesta",
         "category": "Hourlog",
         "icon": "$(close)"
+      },
+      {
+        "command": "hourlog.editEntry",
+        "title": "Editar entrada",
+        "category": "Hourlog",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "hourlog.deleteEntry",
+        "title": "Eliminar entrada",
+        "category": "Hourlog",
+        "icon": "$(trash)"
       }
     ],
     "viewsContainers": {
@@ -175,6 +187,26 @@
           "command": "hourlog.rejectOne",
           "when": "view == hourlog.panel && viewItem == proposal",
           "group": "inline@2"
+        },
+        {
+          "command": "hourlog.editEntry",
+          "when": "view == hourlog.recent && viewItem == entry",
+          "group": "inline@1"
+        },
+        {
+          "command": "hourlog.deleteEntry",
+          "when": "view == hourlog.recent && viewItem == entry",
+          "group": "inline@2"
+        },
+        {
+          "command": "hourlog.editEntry",
+          "when": "view == hourlog.panel && viewItem == proposal",
+          "group": "1_modification@1"
+        },
+        {
+          "command": "hourlog.deleteEntry",
+          "when": "view == hourlog.panel && viewItem == proposal",
+          "group": "1_modification@2"
         }
       ],
       "commandPalette": [
@@ -184,6 +216,14 @@
         },
         {
           "command": "hourlog.rejectOne",
+          "when": "false"
+        },
+        {
+          "command": "hourlog.editEntry",
+          "when": "false"
+        },
+        {
+          "command": "hourlog.deleteEntry",
           "when": "false"
         }
       ]

@@ -14,9 +14,9 @@ Registrar el tiempo dedicado a un proyecto desde el propio editor, incluyendo el
 
 ### 1.2 Alcance
 
-Incluye: cronómetro, entradas manuales, registro por agentes mediante una CLI, revisión de las propuestas de los agentes, gestión de categorías, panel lateral con últimas entradas y estadísticas, informe en Markdown y configuración del proyecto para agentes.
+Incluye: cronómetro, entradas manuales, registro por agentes mediante una CLI, revisión de las propuestas de los agentes, edición y borrado de entradas, gestión de categorías, panel lateral con últimas entradas y estadísticas, informe en Markdown y configuración del proyecto para agentes.
 
-No incluye: sincronización con Clockify, Toggl u otros servicios; edición o borrado de entradas ya confirmadas desde la interfaz; facturación o tarifas; informes por rango de fechas; servidor MCP (ver [pendientes](#9-limitaciones-conocidas-y-pendiente)).
+No incluye: sincronización con Clockify, Toggl u otros servicios; facturación o tarifas; informes por rango de fechas; servidor MCP (ver [pendientes](#9-limitaciones-conocidas-y-pendiente)).
 
 ### 1.3 Actores
 
@@ -128,13 +128,17 @@ La CLI se ejecuta con `node .hourlog/hourlog.js <comando>`. Siempre crea `con_ag
 | RF-17 | Sin cronómetro, la persona puede añadir una entrada en 7 pasos. El primero es la **fecha** (por defecto hoy), que debe ser real; así se pueden registrar días anteriores. | parcial |
 | RF-18 | Las entradas hechas desde la interfaz se guardan como `confirmada`. Los minutos por defecto son 30 y el rango válido, 1 a 1440. | — |
 
-### 4.4 Revisión de propuestas
+### 4.4 Revisión de propuestas y corrección de entradas
 
 | ID | Requisito | Tests |
 | --- | --- | --- |
 | RF-19 | La persona puede confirmar o rechazar propuestas, varias a la vez (comandos `hourlog.confirm` y `hourlog.reject`) o una a una con los iconos en línea del panel. | parcial |
 | RF-20 | Confirmar cambia el estado a `confirmada`; rechazar elimina la fila. | sí |
 | RF-21 | La operación se niega a reescribir un archivo que tenga filas inválidas y muestra los errores. | sí |
+| RF-42 | **Editar entrada:** desde *Últimas entradas* (icono) o desde una propuesta (clic derecho). Repite los 7 pasos del formulario con los valores actuales (el actual de cada lista, el primero). Se conservan `inicio`, `fin` y `estado`: una propuesta editada sigue siendo propuesta. | parcial |
+| RF-43 | **Eliminar entrada:** mismos accesos; pide confirmación modal indicando título, minutos y fecha. | parcial |
+| RF-44 | Cada fila se identifica por su **posición y su contenido**. Si el archivo cambió desde que se mostró (otra reescritura o un agente), la operación no toca nada y avisa. Dos filas idénticas no se confunden. | sí |
+| RF-45 | Al editar se recortan los textos, se normaliza la categoría y se valida la entrada entera; si no es válida, no se modifica el archivo. | sí |
 
 ### 4.5 Categorías
 
@@ -153,8 +157,8 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 
 | ID | Requisito | Tests |
 | --- | --- | --- |
-| RF-28 | **Horas:** iniciar o parar el cronómetro, descartarlo (si corre), añadir entrada manual, gestionar categorías, aviso si el CSV tiene filas con errores (abre el archivo) y la lista de propuestas pendientes con iconos de confirmar y rechazar. | — |
-| RF-29 | **Últimas entradas:** las 15 confirmadas más recientes, ordenadas por fecha (a igual fecha, la última escrita primero). Muestra duración y fecha, con icono distinto si hubo agente; el tooltip añade descripción, categoría, referencia y horas. | — |
+| RF-28 | **Horas:** iniciar o parar el cronómetro, descartarlo (si corre), añadir entrada manual, gestionar categorías, aviso si el CSV tiene filas con errores (abre el archivo) y la lista de propuestas pendientes con iconos de confirmar y rechazar, y editar y eliminar en el menú contextual. | — |
+| RF-29 | **Últimas entradas:** las 15 confirmadas más recientes, ordenadas por fecha (a igual fecha, la última escrita primero). Muestra duración y fecha, con icono distinto si hubo agente; el tooltip añade descripción, categoría, referencia y horas. Cada entrada tiene iconos de editar y eliminar. | — |
 | RF-30 | **Estadísticas** (solo confirmadas): hoy, esta semana (lunes a domingo), este mes, total y tiempo con agente con su porcentaje; desplegables por categoría y por referencia (las 5 primeras) con su porcentaje; aviso del número de propuestas sin confirmar. | sí (cálculo) |
 | RF-31 | El panel se actualiza al cambiar cualquier CSV (también cuando escribe un agente) o los ajustes. | — |
 
@@ -190,8 +194,9 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RN-06 | Hay un CSV por persona; cada una escribe en el suyo. |
 | RN-07 | Hay como máximo un cronómetro en marcha por proyecto. |
 | RN-08 | Una entrada de cronómetro toma la fecha de **inicio**, aunque termine otro día. |
-| RN-09 | Las operaciones que reescriben el CSV (confirmar, rechazar, renombrar o eliminar categoría) se niegan si el archivo tiene filas inválidas. |
+| RN-09 | Las operaciones que reescriben el CSV (confirmar, rechazar, editar o eliminar entrada, renombrar o eliminar categoría) se niegan si el archivo tiene filas inválidas. |
 | RN-10 | Una categoría con entradas no se puede eliminar sin reasignarlas. |
+| RN-11 | Una entrada se identifica por su posición y su contenido; si no coinciden con lo que hay en el archivo, no se edita ni se elimina. |
 
 ## 6. Requisitos no funcionales
 
@@ -200,10 +205,10 @@ Contenedor «Hourlog» en la barra de actividad, con tres secciones plegables.
 | RNF-01 | Privacidad | Funciona sin cuentas ni red. Los datos no salen del proyecto. |
 | RNF-02 | Interoperabilidad | CSV RFC 4180 en UTF-8. Al leer tolera BOM y saltos CRLF. Se abre en Google Sheets, LibreOffice y GitHub; Excel en español espera `;`, por lo que hay que importarlo con *Datos → Desde texto/CSV*. |
 | RNF-03 | Integridad | Añadir escribe solo al final. Reescribir usa un archivo temporal y renombra. Nunca modifica un archivo que no tenga la cabecera de Hourlog. Valida antes de escribir. |
-| RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, renombrar, eliminar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. |
+| RNF-04 | Concurrencia | Un archivo por persona y escritura al final mantienen bajo el riesgo entre extensión y agente. **Limitación:** las reescrituras (confirmar, rechazar, editar, eliminar, renombrar) leen y escriben sin bloqueo; una propuesta añadida por un agente justo en ese instante podría perderse. La comprobación de posición y contenido (RF-44) evita editar la fila equivocada, pero no este caso. |
 | RNF-05 | Compatibilidad | VS Code 1.90 o superior. La CLI es un único archivo que se ejecuta con `node` (compilado para Node 18). Desarrollo y tests requieren Node 22.18 o superior. |
 | RNF-06 | Mantenibilidad | El núcleo (`src/core/`: CSV, entradas, informe, estadísticas, configuración, cronómetro) no depende de VS Code y lo comparten la extensión y la CLI. |
-| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 22 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
+| RNF-07 | Calidad | Comprobación de tipos con TypeScript y 27 pruebas automáticas sobre el núcleo y la CLI. La interfaz no tiene pruebas automáticas. |
 | RNF-08 | Usabilidad | Interfaz en español. Los campos se validan al escribir. Cancelar un formulario nunca pierde el cronómetro. Las acciones destructivas piden confirmación. |
 | RNF-09 | Fiabilidad de errores | Los errores explican el motivo y qué hacer (por ejemplo, la categoría no válida lista las válidas). La CLI sale con código 1 en error. |
 | RNF-10 | Rendimiento | Cada refresco del panel lee los CSV completos. Previsto para archivos de cientos o pocos miles de filas; **no se ha medido**. |
@@ -247,6 +252,7 @@ Funcionalidad nueva y correcciones, por commit.
 | `3712ab7` | Nueva | Descartar cronómetro desde el panel y desde el selector de «Parar» (antes solo en la paleta). |
 | `3712ab7` | Corrección | Una marca de bloque sin pareja duplicaba el bloque; ahora se avisa y no se modifica el archivo. |
 | `ab6506f` | Nueva | Renombrar y eliminar categorías, con actualización de las entradas existentes. |
+| (sin commit) | Nueva | Editar y eliminar entradas desde el panel, identificadas por posición y contenido. |
 
 ## 9. Limitaciones conocidas y pendiente
 
@@ -261,7 +267,8 @@ Funcionalidad nueva y correcciones, por commit.
 
 - Solo se usa la primera carpeta del espacio de trabajo.
 - Un cronómetro que supera 24 h no se puede registrar tal cual: los minutos de la entrada no pueden pasar de 1440.
-- No hay forma de editar o borrar una entrada ya confirmada desde la interfaz; hay que tocar el CSV a mano.
+- Desde el panel solo se pueden editar o eliminar las 15 entradas más recientes (las que muestra *Últimas entradas*) y las propuestas pendientes; para las demás hay que abrir el CSV.
+- Al editar los minutos se conservan `inicio` y `fin` tal cual, por lo que pueden dejar de cuadrar con la duración.
 - Entornos remotos (Dev Containers, WSL, VS Code remoto): sin verificar.
 - Renombrar o eliminar categorías solo actualiza los CSV de la carpeta de entradas. Los de otra ubicación no se tocan.
 - Las secciones del panel son árboles nativos de VS Code, no pestañas; unas pestañas reales exigirían un webview.
@@ -270,7 +277,6 @@ Funcionalidad nueva y correcciones, por commit.
 
 - Servidor MCP para que los agentes registren sin usar la CLI.
 - Informe por rango de fechas, persona o categoría.
-- Edición y borrado de entradas desde la interfaz.
 - Bloqueo o detección de cambios para las reescrituras (RNF-04).
 - Pruebas automáticas de la interfaz.
 

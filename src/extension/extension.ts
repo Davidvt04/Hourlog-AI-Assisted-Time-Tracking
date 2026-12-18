@@ -9,6 +9,7 @@ import {
   readEntries,
   reassignCategory,
   updateEntries,
+  updateEntryAt,
   type Entry,
 } from '../core/entries.ts';
 import { buildReport } from '../core/report.ts';
@@ -212,11 +213,15 @@ async function manageCategories(config: Config) {
 async function askEntry(
   config: Config,
   base: { fecha: string; minutos: number; inicio: string; fin: string },
-  opts: { askDate?: boolean } = {},
+  opts: { askDate?: boolean; initial?: Entry } = {},
 ): Promise<Entry | undefined> {
+  const initial = opts.initial; // al editar, cada paso parte del valor actual
   const total = opts.askDate ? 7 : 6;
   let step = 0;
-  const title = (name: string) => `Hourlog (${++step}/${total}): ${name}`;
+  const prefix = initial ? 'Hourlog · editar' : 'Hourlog';
+  const title = (name: string) => `${prefix} (${++step}/${total}): ${name}`;
+  const first = (current: string | undefined, all: string[]) =>
+    current === undefined ? all : [current, ...all.filter((c) => c !== current)]; // el actual, el primero de la lista
 
   let fecha = base.fecha;
   if (opts.askDate) {
@@ -233,6 +238,7 @@ async function askEntry(
   const titulo = await vscode.window.showInputBox({
     title: title('título'),
     prompt: 'Resumen corto de lo que hiciste',
+    value: initial?.titulo,
     ignoreFocusOut: true,
     validateInput: (v) => (v.trim() ? undefined : 'El título es obligatorio'),
   });
@@ -240,6 +246,7 @@ async function askEntry(
   const descripcion = await vscode.window.showInputBox({
     title: title('descripción'),
     prompt: 'Qué se hizo',
+    value: initial?.descripcion,
     ignoreFocusOut: true,
     validateInput: (v) => (v.trim() ? undefined : 'La descripción es obligatoria'),
   });
@@ -247,10 +254,11 @@ async function askEntry(
   const referencia = await vscode.window.showInputBox({
     title: title('referencia (opcional)'),
     prompt: 'Issue, ticket, URL... Sirve para agrupar en el informe',
+    value: initial?.referencia,
     ignoreFocusOut: true,
   });
   if (referencia === undefined) return undefined;
-  let categoria = await vscode.window.showQuickPick([...config.categories, NEW_CATEGORY], {
+  let categoria = await vscode.window.showQuickPick([...first(initial?.categoria, config.categories), NEW_CATEGORY], {
     title: title('categoría'),
     ignoreFocusOut: true,
   });
@@ -259,7 +267,7 @@ async function askEntry(
     categoria = await addCategory(config);
     if (categoria === undefined) return undefined;
   }
-  const agente = await vscode.window.showQuickPick(['No', 'Sí'], {
+  const agente = await vscode.window.showQuickPick(first(initial && (initial.con_agente === 'si' ? 'Sí' : 'No'), ['No', 'Sí']), {
     title: title('¿has trabajado con un agente de IA?'),
     ignoreFocusOut: true,
   });
@@ -487,7 +495,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   render();
   const timer = setInterval(render, 15000);
 
-  const reg = (id: string, fn: () => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
+  const reg = (id: string, fn: (...args: any[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   const start = async (minutesAgo = 0) => {
     if (state()) return vscode.window.showInformationMessage('Hourlog: el cronómetro ya está en marcha.');
@@ -571,6 +579,41 @@ export function activate(ctx: vscode.ExtensionContext) {
   };
   reg('hourlog.confirmOne', one('confirmar'));
   reg('hourlog.rejectOne', one('rechazar'));
+
+  // Aplica un cambio a una entrada del panel (editarla o, con null, borrarla).
+  const changeEntry = (config: Config, n: Node, next: Entry | null, done: string) => {
+    if (!n.entry || n.index === undefined) return;
+    const fresh = getConfig(true) ?? config; // la categoría puede haberse creado al editar
+    try {
+      if (updateEntryAt(fresh.file, fresh.categories, n.index, n.entry, next)) {
+        vscode.window.showInformationMessage(`Hourlog: entrada «${n.entry.titulo}» ${done}.`);
+      } else {
+        vscode.window.showWarningMessage('Hourlog: el archivo cambió y la entrada ya no está donde estaba. No se ha modificado nada; inténtalo de nuevo.');
+      }
+    } catch (e) {
+      vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
+    }
+    refreshPanels();
+  };
+  reg('hourlog.editEntry', async (n?: Node) => {
+    const config = getConfig();
+    const old = n?.entry;
+    if (!config || !n || !old) return;
+    const edited = await askEntry(config, old, { askDate: true, initial: old });
+    if (!edited) return;
+    changeEntry(config, n, { ...edited, estado: old.estado }, 'actualizada'); // una propuesta sigue siendo propuesta
+  });
+  reg('hourlog.deleteEntry', async (n?: Node) => {
+    const config = getConfig();
+    const old = n?.entry;
+    if (!config || !n || !old) return;
+    const ok = await vscode.window.showWarningMessage(
+      `¿Eliminar la entrada «${old.titulo}»?`,
+      { modal: true, detail: `${old.minutos} min · ${old.fecha}. No se puede deshacer.` },
+      'Eliminar',
+    );
+    if (ok) changeEntry(config, n, null, 'eliminada');
+  });
   reg('hourlog.openCsv', async () => {
     const config = getConfig();
     if (!config) return;

@@ -135,8 +135,8 @@ export function readEntries(file: string, categories: string[]): ReadResult {
   return parseEntries(fs.readFileSync(file, 'utf8'), categories);
 }
 
-/** Añade una fila al final del archivo sin reescribirlo. Lanza un error si la entrada o el archivo no son válidos. */
-export function appendEntry(file: string, entry: Entry, categories: string[]): Entry {
+/** Recorta los textos y lleva la categoría a su nombre canónico. Lanza un error si la entrada no es válida. */
+function cleanEntry(entry: Entry, categories: string[]): Entry {
   const clean: Entry = {
     ...entry,
     titulo: entry.titulo.trim(),
@@ -146,6 +146,12 @@ export function appendEntry(file: string, entry: Entry, categories: string[]): E
   };
   const errors = validateEntry(clean, categories);
   if (errors.length) throw new Error(errors.join('\n'));
+  return clean;
+}
+
+/** Añade una fila al final del archivo sin reescribirlo. Lanza un error si la entrada o el archivo no son válidos. */
+export function appendEntry(file: string, entry: Entry, categories: string[]): Entry {
+  const clean = cleanEntry(entry, categories);
 
   const header = formatRow(COLUMNS) + '\n';
   let prefix = '';
@@ -197,4 +203,24 @@ export function updateEntries(
 export function reassignCategory(file: string, categories: string[], from: string, to: string): number {
   if (!fs.existsSync(file)) return 0;
   return updateEntries(file, categories, (e) => (e.categoria === from ? { ...e, categoria: to } : undefined));
+}
+
+/**
+ * Sustituye (o elimina, si `next` es null) la entrada que está en la posición `index`, siempre que siga siendo
+ * `expected`. Se identifica por posición y contenido: dos filas idénticas son legítimas, y si el archivo cambió
+ * desde que se mostró la entrada, no se toca nada. Devuelve false si la entrada ya no está ahí.
+ * Lanza un error si `next` no es válida o el archivo tiene filas inválidas; en ambos casos no se modifica.
+ */
+export function updateEntryAt(
+  file: string,
+  categories: string[],
+  index: number,
+  expected: Entry,
+  next: Entry | null,
+): boolean {
+  const replacement = next === null ? null : cleanEntry(next, categories);
+  const key = JSON.stringify(expected);
+  return (
+    updateEntries(file, categories, (e, i) => (i === index && JSON.stringify(e) === key ? replacement : undefined)) > 0
+  );
 }
