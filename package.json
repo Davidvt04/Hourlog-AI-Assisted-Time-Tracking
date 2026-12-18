@@ -4,6 +4,11 @@
   "description": "Track your hours, and your AI agents' hours, in one CSV per person, from the editor. Agents propose, you confirm.",
   "version": "0.2.1",
   "publisher": "CAMBIAR-PUBLISHER",
+  "icon": "media/logo.png",
+  "galleryBanner": {
+    "color": "#1e1b4b",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -271,4 +276,3 @@
     "typescript": "^7.1.2"
   }
 }
-

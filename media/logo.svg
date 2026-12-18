@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Hourlog: AI Assisted Time Tracking">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e1b4b"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="128" height="128" rx="26" fill="url(#bg)"/>
+
+  <!-- Bot antenna -->
+  <line x1="64" y1="34" x2="64" y2="25" stroke="#e0e7ff" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="64" cy="19" r="6" fill="#fbbf24"/>
+
+  <!-- Bot ears -->
+  <rect x="16" y="59" width="9" height="22" rx="4.5" fill="#a5b4fc"/>
+  <rect x="103" y="59" width="9" height="22" rx="4.5" fill="#a5b4fc"/>
+
+  <!-- Clock face / bot head -->
+  <circle cx="64" cy="70" r="37" fill="#eef2ff"/>
+  <circle cx="64" cy="70" r="37" fill="none" stroke="#a5b4fc" stroke-width="4"/>
+
+  <!-- Hour marks -->
+  <g fill="#4338ca">
+    <circle cx="64" cy="43" r="2.6"/>
+    <circle cx="64" cy="97" r="2.6"/>
+    <circle cx="37" cy="70" r="2.6"/>
+    <circle cx="91" cy="70" r="2.6"/>
+  </g>
+
+  <!-- Clock hands -->
+  <g stroke="#1e1b4b" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M64 70 V52"/>
+    <path d="M64 70 L77 78"/>
+  </g>
+  <circle cx="64" cy="70" r="4.5" fill="#4338ca"/>
+</svg>
