@@ -62,6 +62,21 @@
         "category": "Hourlog"
       },
       {
+        "command": "hourlog.renameCategory",
+        "title": "Renombrar categoría",
+        "category": "Hourlog"
+      },
+      {
+        "command": "hourlog.deleteCategory",
+        "title": "Eliminar categoría",
+        "category": "Hourlog"
+      },
+      {
+        "command": "hourlog.manageCategories",
+        "title": "Gestionar categorías",
+        "category": "Hourlog"
+      },
+      {
         "command": "hourlog.confirm",
         "title": "Confirmar propuestas de agentes",
         "category": "Hourlog"

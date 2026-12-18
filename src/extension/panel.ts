@@ -90,7 +90,7 @@ export class HourlogPanel implements vscode.TreeDataProvider<Node> {
       items.push(node('Iniciar cronómetro', { icon: 'play', command: 'hourlog.start' }));
     }
     items.push(node('Añadir entrada manual', { icon: 'add', command: 'hourlog.addManual' }));
-    items.push(node('Añadir categoría', { icon: 'tag', command: 'hourlog.addCategory' }));
+    items.push(node('Gestionar categorías', { icon: 'tag', command: 'hourlog.manageCategories' }));
 
     if (errors.length) {
       items.push(

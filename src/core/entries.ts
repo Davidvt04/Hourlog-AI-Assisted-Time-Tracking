@@ -192,3 +192,9 @@ export function updateEntries(
   fs.renameSync(tmp, file);
   return changed;
 }
+
+/** Cambia la categoría `from` por `to` en todas las filas del archivo. `categories` es la lista con la que se leen (la anterior al cambio). */
+export function reassignCategory(file: string, categories: string[], from: string, to: string): number {
+  if (!fs.existsSync(file)) return 0;
+  return updateEntries(file, categories, (e) => (e.categoria === from ? { ...e, categoria: to } : undefined));
+}

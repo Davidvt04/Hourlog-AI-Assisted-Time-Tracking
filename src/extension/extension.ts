@@ -2,7 +2,15 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { loadConfig, updateStoredConfig, writeConfig, type Config } from '../core/config.ts';
-import { appendEntry, isValidDate, normalizeCategory, readEntries, updateEntries, type Entry } from '../core/entries.ts';
+import {
+  appendEntry,
+  isValidDate,
+  normalizeCategory,
+  readEntries,
+  reassignCategory,
+  updateEntries,
+  type Entry,
+} from '../core/entries.ts';
 import { buildReport } from '../core/report.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../core/timer.ts';
 import { HourlogPanel, type Node } from './panel.ts';
@@ -32,36 +40,18 @@ function getConfig(quiet = false): Config | undefined {
 
 const NEW_CATEGORY = '$(add) Nueva categoría…';
 
-/** Pide el nombre de una categoría nueva y la guarda. Devuelve el nombre, o undefined si se cancela o falla. */
-async function addCategory(config: Config): Promise<string | undefined> {
-  const raw = await vscode.window.showInputBox({
-    title: 'Hourlog: nueva categoría',
-    prompt: 'Nombre de la categoría',
-    ignoreFocusOut: true,
-    validateInput: (v) => {
-      const name = v.trim();
-      if (!name) return 'El nombre no puede estar vacío';
-      if (name.length > 40) return 'Máximo 40 caracteres';
-      if (normalizeCategory(name, config.categories)) return 'Esa categoría ya existe';
-      return undefined;
-    },
-  });
-  if (raw === undefined) return undefined;
-  const name = raw.trim();
-  const categories = [...config.categories, name];
-  try {
-    // .hourlog.json es lo que lee el CLI de los agentes; el ajuste de VS Code, si está en uso, tiene prioridad en la extensión.
-    updateStoredConfig(config.root, { categories });
-    const setting = vscode.workspace.getConfiguration('hourlog');
-    if (setting.get<string[]>('categories')?.length) {
-      await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
-    }
-  } catch (e) {
-    vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
-    return undefined;
+const MAX_CATEGORY = 40;
+
+/** Guarda la lista de categorías donde se leen: .hourlog.json (lo lee el CLI), el ajuste de VS Code si está en uso y los archivos de instrucciones. */
+async function saveCategories(config: Config, categories: string[]): Promise<void> {
+  updateStoredConfig(config.root, { categories });
+  // El ajuste de VS Code, si está en uso, tiene prioridad en la extensión.
+  const setting = vscode.workspace.getConfiguration('hourlog');
+  if (setting.get<string[]>('categories')?.length) {
+    await setting.update('categories', categories, vscode.ConfigurationTarget.Workspace);
   }
-  // Mantiene al día la lista de categorías en los archivos de instrucciones que ya tengan el bloque.
-  // Si uno falla, la categoría ya está guardada: se avisa pero no se cancela.
+  // Mantiene al día la lista en los archivos de instrucciones que ya tengan el bloque.
+  // Si uno falla, las categorías ya están guardadas: se avisa pero no se cancela.
   for (const f of INSTRUCTION_FILES) {
     try {
       writeAgentsSnippet({ ...config, categories }, f, false);
@@ -69,8 +59,153 @@ async function addCategory(config: Config): Promise<string | undefined> {
       vscode.window.showWarningMessage(`Hourlog: ${(e as Error).message}`);
     }
   }
+}
+
+/** Todos los CSV de horas (los de cada persona), que comparten la misma lista de categorías. */
+function csvFiles(config: Config): string[] {
+  const dir = path.dirname(config.file);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.csv')).map((f) => path.join(dir, f));
+}
+
+/** Cuántas entradas válidas usan la categoría, en todos los CSV. */
+function countCategory(config: Config, name: string): number {
+  return csvFiles(config).reduce(
+    (n, f) => n + readEntries(f, config.categories).entries.filter((e) => e.categoria === name).length,
+    0,
+  );
+}
+
+/** Mueve las entradas de una categoría a otra en todos los CSV. Devuelve los archivos que no se pudieron tocar. */
+function moveEntries(config: Config, from: string, to: string): { moved: number; failed: string[] } {
+  let moved = 0;
+  const failed: string[] = [];
+  for (const f of csvFiles(config)) {
+    try {
+      moved += reassignCategory(f, config.categories, from, to);
+    } catch (e) {
+      failed.push(`${path.basename(f)}: ${(e as Error).message.replace(/\s*\n\s*/g, ' ')}`);
+    }
+  }
+  return { moved, failed };
+}
+
+const categoryNameCheck = (config: Config, current?: string) => (v: string) => {
+  const name = v.trim();
+  if (!name) return 'El nombre no puede estar vacío';
+  if (name.length > MAX_CATEGORY) return `Máximo ${MAX_CATEGORY} caracteres`;
+  const same = normalizeCategory(name, config.categories);
+  if (same && same !== current) return 'Esa categoría ya existe';
+  return undefined;
+};
+
+/** Pide el nombre de una categoría nueva y la guarda. Devuelve el nombre, o undefined si se cancela o falla. */
+async function addCategory(config: Config): Promise<string | undefined> {
+  const raw = await vscode.window.showInputBox({
+    title: 'Hourlog: nueva categoría',
+    prompt: 'Nombre de la categoría',
+    ignoreFocusOut: true,
+    validateInput: categoryNameCheck(config),
+  });
+  if (raw === undefined) return undefined;
+  const name = raw.trim();
+  try {
+    await saveCategories(config, [...config.categories, name]);
+  } catch (e) {
+    vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
+    return undefined;
+  }
   vscode.window.showInformationMessage(`Hourlog: categoría «${name}» añadida.`);
   return name;
+}
+
+async function renameCategory(config: Config) {
+  const old = await vscode.window.showQuickPick(config.categories, {
+    title: 'Hourlog: renombrar categoría',
+    placeHolder: '¿Qué categoría quieres renombrar?',
+    ignoreFocusOut: true,
+  });
+  if (old === undefined) return;
+  const raw = await vscode.window.showInputBox({
+    title: `Hourlog: renombrar «${old}»`,
+    prompt: 'Nuevo nombre. Las entradas que ya la usan se actualizan.',
+    value: old,
+    ignoreFocusOut: true,
+    validateInput: categoryNameCheck(config, old),
+  });
+  const name = raw?.trim();
+  if (!name || name === old) return;
+  try {
+    await saveCategories(config, config.categories.map((c) => (c === old ? name : c)));
+  } catch (e) {
+    vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
+    return;
+  }
+  const { moved, failed } = moveEntries(config, old, name);
+  if (failed.length) {
+    vscode.window.showWarningMessage(
+      `Hourlog: «${old}» ahora se llama «${name}», pero estos archivos no se pudieron actualizar y sus filas conservan el nombre antiguo: ${failed.join(' | ')}`,
+    );
+  } else {
+    vscode.window.showInformationMessage(`Hourlog: «${old}» ahora es «${name}» (${moved} entrada(s) actualizadas).`);
+  }
+}
+
+async function deleteCategory(config: Config) {
+  if (config.categories.length <= 1) {
+    vscode.window.showInformationMessage('Hourlog: debe quedar al menos una categoría.');
+    return;
+  }
+  const old = await vscode.window.showQuickPick(config.categories, {
+    title: 'Hourlog: eliminar categoría',
+    placeHolder: '¿Qué categoría quieres eliminar?',
+    ignoreFocusOut: true,
+  });
+  if (old === undefined) return;
+  const others = config.categories.filter((c) => c !== old);
+  const used = countCategory(config, old);
+  let target: string | undefined;
+  if (used > 0) {
+    // Si no se movieran, esas filas quedarían inválidas y se ignorarían en el informe.
+    target = await vscode.window.showQuickPick(others, {
+      title: `Hourlog: «${old}» la usan ${used} entrada(s)`,
+      placeHolder: '¿A qué categoría las muevo?',
+      ignoreFocusOut: true,
+    });
+    if (target === undefined) return;
+  }
+  const detail = target ? `Las ${used} entrada(s) que la usan pasarán a «${target}».` : 'No la usa ninguna entrada.';
+  const ok = await vscode.window.showWarningMessage(`¿Eliminar la categoría «${old}»?`, { modal: true, detail }, 'Eliminar');
+  if (!ok) return;
+  if (target) {
+    const { failed } = moveEntries(config, old, target);
+    if (failed.length) {
+      // Aún hay filas con la categoría: no se elimina para no dejarlas inválidas.
+      vscode.window.showErrorMessage(
+        `Hourlog: no se eliminó «${old}» porque no se pudieron actualizar: ${failed.join(' | ')}`,
+      );
+      return;
+    }
+  }
+  try {
+    await saveCategories(config, others);
+  } catch (e) {
+    vscode.window.showErrorMessage(`Hourlog: ${(e as Error).message}`);
+    return;
+  }
+  vscode.window.showInformationMessage(`Hourlog: categoría «${old}» eliminada.`);
+}
+
+async function manageCategories(config: Config) {
+  const action = await vscode.window.showQuickPick(
+    [
+      { label: '$(add) Añadir categoría', run: addCategory },
+      { label: '$(edit) Renombrar categoría', run: renameCategory },
+      { label: '$(trash) Eliminar categoría', run: deleteCategory },
+    ],
+    { title: 'Hourlog: categorías', placeHolder: config.categories.join(', '), ignoreFocusOut: true },
+  );
+  if (action) await action.run(config);
 }
 
 /** Pide al usuario los campos de una entrada. Devuelve undefined si cancela. */
@@ -419,10 +554,14 @@ export function activate(ctx: vscode.ExtensionContext) {
     const entry = await askEntry(config, { fecha: dateOf(new Date()), minutos: 30, inicio: '', fin: '' }, { askDate: true });
     if (entry) save(config, entry);
   });
-  reg('hourlog.addCategory', async () => {
+  const withConfig = (fn: (config: Config) => unknown) => async () => {
     const config = getConfig();
-    if (config) await addCategory(config);
-  });
+    if (config) await fn(config);
+  };
+  reg('hourlog.addCategory', withConfig(addCategory));
+  reg('hourlog.renameCategory', withConfig(renameCategory));
+  reg('hourlog.deleteCategory', withConfig(deleteCategory));
+  reg('hourlog.manageCategories', withConfig(manageCategories));
   reg('hourlog.confirm', () => reviewProposals('confirmar'));
   reg('hourlog.reject', () => reviewProposals('rechazar'));
   reg('hourlog.refresh', () => refreshPanels());

@@ -18,6 +18,7 @@ Comandos (paleta `Ctrl+Shift+P`, escribe «Hourlog»):
 | Iniciar cronómetro con retraso | «Empecé hace X minutos» |
 | Añadir entrada manual | Sin cronómetro; pregunta la fecha |
 | Añadir categoría | También desde el selector de categoría («Nueva categoría…»). Se guarda en `.hourlog.json` y se actualiza el bloque de `AGENTS.md` y `CLAUDE.md` si ya lo tienen |
+| Gestionar categorías | Menú para añadir, renombrar o eliminar (también como comandos sueltos). Renombrar actualiza las entradas existentes en todos los CSV. Eliminar obliga a mover las entradas que la usan a otra categoría, para que no queden filas inválidas; siempre debe quedar al menos una |
 | Confirmar / Rechazar propuestas de agentes | Revisa lo que han registrado los agentes |
 | Generar informe | Suma todos los CSV de `hourlog/entries/` y lo guarda en `hourlog/reports/informe-AAAA-MM-DD-HHMMSS.md` (nombre único, no sobrescribe informes anteriores) |
 | Configurar para agentes de IA | Crea `.hourlog.json`, `.hourlog/hourlog.js` y pregunta dónde escribir el bloque de instrucciones: `AGENTS.md` (Codex, Copilot, Cursor…), `CLAUDE.md` (Claude Code, que no lee `AGENTS.md`) o ambos. Si el archivo existe, solo añade o actualiza el bloque y no toca el resto |

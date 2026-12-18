@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import { formatRow, parseCsv } from '../src/core/csv.ts';
 import { loadConfig, updateStoredConfig } from '../src/core/config.ts';
-import { appendEntry, DEFAULT_CATEGORIES, isValidDate, readEntries, updateEntries, type Entry } from '../src/core/entries.ts';
+import { appendEntry, DEFAULT_CATEGORIES, isValidDate, readEntries, reassignCategory, updateEntries, type Entry } from '../src/core/entries.ts';
 import { buildReport, formatShort } from '../src/core/report.ts';
 import { buildStats } from '../src/core/stats.ts';
 import { clearTimer, elapsedFields, readTimer, writeTimer } from '../src/core/timer.ts';
@@ -235,4 +235,18 @@ test('cli add: acepta una categoría nueva guardada en .hourlog.json', () => {
   assert.equal(r.status, 0, r.stderr);
   const { entries } = readEntries(path.join(root, 'hourlog', 'entries', 'ana.csv'), [...cats, 'diseño']);
   assert.equal(entries[0].categoria, 'diseño');
+});
+
+test('reassignCategory: mueve las filas de una categoría a otra y deja el resto', () => {
+  const file = tmpFile();
+  const cats2 = [...cats, 'diseño'];
+  appendEntry(file, entry({ titulo: 'A', categoria: 'diseño' }), cats2);
+  appendEntry(file, entry({ titulo: 'B', categoria: 'código', estado: 'propuesta' }), cats2);
+  appendEntry(file, entry({ titulo: 'C', categoria: 'diseño' }), cats2);
+  assert.equal(reassignCategory(file, cats2, 'diseño', 'documentación'), 2);
+  const { entries, errors } = readEntries(file, cats); // 'diseño' ya no hace falta
+  assert.deepEqual(errors, []);
+  assert.deepEqual(entries.map((e) => e.categoria), ['documentación', 'código', 'documentación']);
+  assert.equal(entries[1].estado, 'propuesta');
+  assert.equal(reassignCategory(path.join(os.tmpdir(), 'no-existe.csv'), cats, 'a', 'b'), 0);
 });
