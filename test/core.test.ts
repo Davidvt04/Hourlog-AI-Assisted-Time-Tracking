@@ -529,7 +529,52 @@ test('cli: help and unknown commands', () => {
   assert.equal(help.status, 0);
   assert.match(help.stdout, /hourlog start \[--ago N\]/);
   assert.match(help.stdout, /--title/);
+  assert.match(help.stdout, /hourlog cancel --confirm/);
   const unknown = cli(root, 'bogus');
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /unknown command "bogus"/);
+});
+
+test('cli cancel: without --confirm it refuses, says how much time would be lost and changes nothing', () => {
+  const root = tmpDir();
+  const start = Date.now() - 30 * 60000;
+  writeTimer(root, { start });
+  const r = cli(root, 'cancel', '--person', 'ana');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /refusing to discard/);
+  assert.match(r.stderr, /30 min/);
+  assert.match(r.stderr, /cancel --confirm/);
+  assert.deepEqual(readTimer(root), { start });
+  assert.equal(fs.existsSync(path.join(root, 'hourlog')), false);
+});
+
+test('cli cancel --confirm: discards the timer and records nothing', () => {
+  const root = tmpDir();
+  writeTimer(root, { start: Date.now() - 12 * 60000 });
+  const r = cli(root, 'cancel', '--confirm', '--person', 'ana');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Timer discarded/);
+  assert.match(r.stdout, /12 min/);
+  assert.match(r.stdout, /Nothing was recorded/);
+  assert.equal(readTimer(root), undefined);
+  assert.equal(fs.existsSync(path.join(root, 'hourlog')), false);
+});
+
+test('cli cancel: with no timer it fails whether or not --confirm is given', () => {
+  const root = tmpDir();
+  for (const args of [['cancel'], ['cancel', '--confirm']]) {
+    const r = cli(root, ...args, '--person', 'ana');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /no timer is running; there is nothing to discard/);
+  }
+});
+
+test('cli start: when one is running, the error points to stop and to cancel --confirm', () => {
+  const root = tmpDir();
+  writeTimer(root, { start: Date.now() - 5 * 60000 });
+  const r = cli(root, 'start', '--person', 'ana');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /"stop"/);
+  assert.match(r.stderr, /cancel --confirm/);
+  assert.match(r.stderr, /expressly asked/);
 });

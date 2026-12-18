@@ -9,6 +9,7 @@ const HELP = `Hourlog - time tracking
 Usage:
   hourlog start [--ago N]
   hourlog status
+  hourlog cancel --confirm
   hourlog add --title "..." --description "..." --minutes N [options]
   hourlog stop --title "..." --description "..." [options]
   hourlog validate
@@ -17,6 +18,10 @@ Options of start (starts the timer, the same one the extension uses):
   --ago N   start N minutes ago (0 to 1440; default 0). Fails if one is already running.
 
 status shows whether a timer is running and since when. It changes nothing.
+
+cancel --confirm discards the running timer WITHOUT recording anything; the time is lost.
+  Use it only if the person has expressly asked you to. Without --confirm it refuses, changes
+  nothing, and tells you how much time would be lost.
 
 Options of add:
   --date YYYY-MM-DD   (default: today)
@@ -67,6 +72,7 @@ function parseCommandLine() {
         category: { type: 'string' },
         file: { type: 'string' },
         person: { type: 'string' },
+        confirm: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -105,6 +111,20 @@ function main() {
     return console.log(`Timer running since ${t.start} on ${t.date} (${formatShort(t.minutes)} so far).`);
   }
 
+  if (command === 'cancel') {
+    const timer = readTimer(config.root);
+    if (!timer) fail('no timer is running; there is nothing to discard.');
+    const t = elapsedFields(timer.start);
+    const lost = `the timer running since ${t.start} on ${t.date} (${formatShort(t.minutes)} so far)`;
+    if (!values.confirm) {
+      fail(
+        `refusing to discard ${lost}: that time would be lost and nothing would be recorded. Nothing was changed. If the person expressly asked you to discard it, run "cancel --confirm". Otherwise close it with "stop".`,
+      );
+    }
+    clearTimer(config.root);
+    return console.log(`Timer discarded: ${lost} was thrown away. Nothing was recorded.`);
+  }
+
   if (command === 'start') {
     let ago = 0;
     if (values.ago !== undefined) {
@@ -115,7 +135,7 @@ function main() {
     if (running) {
       const t = elapsedFields(running.start);
       fail(
-        `a timer is already running since ${t.start} on ${t.date} (${formatShort(t.minutes)} so far). Nothing was changed. Close it with "stop", or ask the person to discard it.`,
+        `a timer is already running since ${t.start} on ${t.date} (${formatShort(t.minutes)} so far). Nothing was changed. Close it with "stop". Discard it with "cancel --confirm" only if the person expressly asked you to.`,
       );
     }
     const start = Date.now() - ago * 60000;

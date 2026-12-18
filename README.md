@@ -54,6 +54,7 @@ The settings `hourlog.file` and `hourlog.categories` also exist, but the agents'
 ```
 node .hourlog/hourlog.js status
 node .hourlog/hourlog.js start --ago 10
+node .hourlog/hourlog.js cancel --confirm
 node .hourlog/hourlog.js stop --title "..." --description "..." --category code --reference B6
 node .hourlog/hourlog.js add --title "..." --description "..." --minutes 45 --category code
 node .hourlog/hourlog.js validate
@@ -61,7 +62,7 @@ node .hourlog/hourlog.js validate
 
 **Recommended flow**: you start the timer in VS Code; when you finish you ask the agent to "close the session" and it runs `stop`. The minutes, date, and start and end times come from the timer, and the agent only provides the title, description and category. If no timer is running, `stop` fails with a clear error and writes nothing; if the data is not valid, the timer keeps running so you can repeat the command. You can also press "Stop" in VS Code and choose "Let the agent fill it in": it copies the instruction to the clipboard.
 
-`status` reports whether a timer is running and since when, without changing anything. `start` starts it (`--ago N` starts it N minutes ago) and **fails if one is already running**, so it is never restarted by accident; the agent should only use it if you ask. `add` records an estimate without a timer.
+`status` reports whether a timer is running and since when, without changing anything. `start` starts it (`--ago N` starts it N minutes ago) and **fails if one is already running**, so it is never restarted by accident; the agent should only use it if you ask. `cancel --confirm` discards the running timer **without recording anything**, so that time is lost. It is meant for the case where you ask the agent to throw a timer away. Without `--confirm` it refuses, changes nothing and says how much time would be lost; the instruction block tells agents never to use it on their own initiative. `add` records an estimate without a timer.
 
 The CLI always creates `with_agent=yes` and `status=proposed`, and validates the data before writing. Mistakes on the command line (an unknown option, a missing value) are explained in plain words; run `hourlog --help` to see everything.
 

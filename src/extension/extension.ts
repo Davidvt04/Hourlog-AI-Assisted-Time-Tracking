@@ -381,6 +381,7 @@ node .hourlog/hourlog.js start [--ago N]
 \`\`\`
 
 - \`status\` only reports. Run \`start\` only if the person asks you to; \`--ago N\` starts it N minutes ago. If one is already running, it fails: do not restart it or write \`.hourlog/timer.json\` by hand.
+- Never discard a timer on your own initiative. \`node .hourlog/hourlog.js cancel --confirm\` throws the running timer away without recording anything, and that time is lost: use it only if the person expressly asks you to. Without \`--confirm\` it refuses and tells you how much time would be lost.
 - Valid categories: ${config.categories.join(', ')}.
 - Do not edit the hours CSVs by hand: always use this command. If it fails, read the error and fix the data.
 - Your entries are saved as \`proposed\`; the person confirms them from VS Code. Do not confirm them yourself.
